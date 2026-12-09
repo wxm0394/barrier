@@ -37,7 +37,7 @@ class LogWindow : public QDialog, public Ui::LogWindowBase
         void appendDebug(const QString& text);
         void appendError(const QString& text);
 
-    private slots:
+    private Q_SLOTS:
         void on_m_pButtonHide_clicked();
         void on_m_pButtonClearLog_clicked();
 
