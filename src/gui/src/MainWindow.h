@@ -110,14 +110,14 @@ class MainWindow : public QMainWindow, public Ui::MainWindowBase
         void updateZeroconfService();
         void serverDetected(const QString name);
 
-public slots:
+public Q_SLOTS:
         void appendLogRaw(const QString& text);
         void appendLogInfo(const QString& text);
         void appendLogDebug(const QString& text);
         void appendLogError(const QString& text);
         void startBarrier();
 
-    protected slots:
+    protected Q_SLOTS:
         void on_m_pGroupClient_toggled(bool on);
         void on_m_pGroupServer_toggled(bool on);
         bool on_m_pButtonBrowseConfigFile_clicked();
@@ -201,7 +201,7 @@ public slots:
 
         bool m_fingerprint_expanded = false;
 
-private slots:
+private Q_SLOTS:
     void on_m_pCheckBoxAutoConfig_toggled(bool checked);
     void on_m_pComboServerList_currentIndexChanged(QString );
     void on_m_pButtonReload_clicked();
