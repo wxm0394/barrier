@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  linux-qt6:
+    name: Linux (Ubuntu 24.04 / Qt6 / C++17)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build pkg-config \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools \
+            libssl-dev libcurl4-openssl-dev \
+            libavahi-compat-libdnssd-dev \
+            libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
+            libgtest-dev libgmock-dev
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBARRIER_USE_EXTERNAL_GTEST=ON \
+            -DBARRIER_BUILD_GUI=ON \
+            -DBARRIER_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

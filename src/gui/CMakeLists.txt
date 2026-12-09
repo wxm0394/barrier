@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.4)
+cmake_minimum_required (VERSION 3.20)
 
 find_package (Qt5 REQUIRED COMPONENTS Core Widgets Network)
 set (CMAKE_AUTOMOC ON)
@@ -174,8 +174,8 @@ if (BARRIER_BUILD_TESTS)
         ${GUI_COMMON_HEADER_FILES}
     )
 
-    add_test(guiunittests guiunittests)
+    add_test(NAME guiunittests COMMAND guiunittests)
 
     target_include_directories(guiunittests PUBLIC ../../ext)
-    target_link_libraries(guiunittests gtest gmock Qt5::Core Qt5::Widgets Qt5::Network ${libs})
+    target_link_libraries(guiunittests ${GTEST_LIBRARIES} ${GMOCK_LIBRARIES} Qt5::Core Qt5::Widgets Qt5::Network ${libs})
 endif()
