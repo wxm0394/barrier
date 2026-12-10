@@ -114,7 +114,7 @@ jobs:
 
   build-macos:
     name: Build macOS (arm64 / Qt6)
-    runs-on: macos-14
+    runs-on: macos-latest
     needs: build-linux
     steps:
       - uses: actions/checkout@v4
@@ -173,6 +173,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
         with:
@@ -199,9 +202,10 @@ jobs:
           $stage = if ($raw -match '-') { $raw.Substring($raw.IndexOf('-') + 1) } else { "release" }
           $vcpkgToolchain = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           $opensslRoot = "C:/Program Files/OpenSSL-Win64"
-          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkgToolchain" `
-            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
             -DOPENSSL_ROOT_DIR="$opensslRoot" `
             -DBARRIER_VERSION_MAJOR="$major" `
             -DBARRIER_VERSION_MINOR="$minor" `
@@ -210,9 +214,9 @@ jobs:
             -DBARRIER_USE_EXTERNAL_GTEST=ON `
             -DBARRIER_BUILD_GUI=ON `
             -DBARRIER_BUILD_TESTS=ON
-          cmake --build build --config Release --parallel
-          $env:PATH = "$env:Qt6_DIR\bin;C:\Program Files\OpenSSL-Win64\bin;$env:PATH"
-          ctest --test-dir build -C Release --output-on-failure
+          cmake --build build --parallel
+          $env:PATH = "$env:QT_ROOT_DIR\bin;C:\Program Files\OpenSSL-Win64\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure
 
       - name: Package Windows portable .zip
         shell: pwsh
@@ -220,9 +224,9 @@ jobs:
           $raw = "${{ needs.build-linux.outputs.version_raw }}"
           $pkgDir = "pkg-win/barrier-$raw-windows-x64"
           New-Item -ItemType Directory -Force -Path $pkgDir, "release-assets" | Out-Null
-          Copy-Item build/bin/Release/barrier.exe, build/bin/Release/barriers.exe, build/bin/Release/barrierc.exe $pkgDir/
+          Copy-Item build/bin/barrier.exe, build/bin/barriers.exe, build/bin/barrierc.exe $pkgDir/
           Copy-Item "C:/Program Files/OpenSSL-Win64/bin/libssl-3-x64.dll", "C:/Program Files/OpenSSL-Win64/bin/libcrypto-3-x64.dll" $pkgDir/ -ErrorAction SilentlyContinue
-          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations "$pkgDir/barrier.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations "$pkgDir/barrier.exe"
           Compress-Archive -Path "$pkgDir/*" -DestinationPath "release-assets/barrier-$raw-windows-x64.zip"
           Get-ChildItem release-assets
 
