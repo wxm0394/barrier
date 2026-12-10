@@ -171,6 +171,16 @@ ArgParser::parseCarbonArg(ArgsBase& argsBase, const int& argc, const char* const
 bool
 ArgParser::parseXWindowsArg(ArgsBase& argsBase, const int& argc, const char* const* argv, int& i)
 {
+#if WINAPI_LIBEI
+    if (isArg(i, argc, argv, nullptr, "--use-ei")) {
+        argsBase.m_useEi = true;
+        return true;
+    }
+    else if (isArg(i, argc, argv, nullptr, "--disable-portal")) {
+        argsBase.m_usePortal = false;
+        return true;
+    }
+#endif
     if (isArg(i, argc, argv, "-display", "--display", 1)) {
         // use alternative display
         argsBase.m_display = argv[++i];

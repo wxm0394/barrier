@@ -53,6 +53,10 @@
 #elif WINAPI_CARBON
 #include "platform/OSXScreen.h"
 #endif
+#if WINAPI_LIBEI
+#include "platform/EiScreen.h"
+#include <cstdlib>
+#endif
 
 #if defined(__APPLE__)
 #include "platform/OSXDragSimulator.h"
@@ -613,6 +617,12 @@ ServerApp::createScreen()
     return new barrier::Screen(new MSWindowsScreen(
         true, args().m_noHooks, args().m_stopOnDeskSwitch, m_events), m_events);
 #elif WINAPI_XWINDOWS
+#if WINAPI_LIBEI
+    const bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
+    if (args().m_useEi || (wayland && args().m_display == nullptr)) {
+        return new barrier::Screen(new EiScreen(true, m_events, args().m_usePortal), m_events);
+    }
+#endif
     return new barrier::Screen(new XWindowsScreen(
         new XWindowsImpl(),
         args().m_display, true, args().m_disableXInitThreads, 0, m_events), m_events);
