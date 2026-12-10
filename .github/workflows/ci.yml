@@ -48,7 +48,7 @@ jobs:
 
   macos-qt6:
     name: macOS (arm64 / Qt6 / C++17)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -95,19 +95,17 @@ jobs:
       - name: Install OpenSSL and GTest
         shell: pwsh
         run: |
-          choco install openssl ninja -y --no-progress
-          vcpkg install gtest:x64-windows
+          choco install ninja -y --no-progress
+          vcpkg install openssl:x64-windows gtest:x64-windows
 
       - name: Configure
         shell: pwsh
         run: |
           $vcpkgToolchain = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-          $opensslRoot = "C:/Program Files/OpenSSL-Win64"
-          cmake -B build -G Ninja `
+                    cmake -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkgToolchain" `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
-            -DOPENSSL_ROOT_DIR="$opensslRoot" `
             -DBARRIER_USE_EXTERNAL_GTEST=ON `
             -DBARRIER_BUILD_GUI=ON `
             -DBARRIER_BUILD_TESTS=ON
@@ -119,5 +117,5 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          $env:PATH = "$env:QT_ROOT_DIR\bin;C:\Program Files\OpenSSL-Win64\bin;$env:PATH"
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin;$env:PATH"
           ctest --test-dir build --output-on-failure
