@@ -71,24 +71,24 @@ void EiEventQueueBuffer::waitForEvent(double timeout_in_ms)
 
     int retval = poll(pfds, POLLFD_COUNT, timeout);
     if (retval > 0) {
-        if (pfds[EIFD].revents & POLLIN) {
+        if (pfds[EIFD].revents & (POLLIN | POLLERR | POLLHUP)) {
             std::lock_guard<std::mutex> lock(mutex_);
 
             // libei doesn't allow ei_event_ref() because events are
-            // supposed to be short-lived only. So instead, we create an NULL-data
-            // kSystemEvent whenever there's data on the fd, shove that event
+            // supposed to be short-lived only. So instead, we create a NULL-data
+            // kSystemEvent whenever there's data or hangup on the fd, shove that event
             // into our event queue and once we process the event (see
             // getEvent()), the EiScreen will call ei_dispatch() and process
-            // all actual pending ei events. In theory this means that a
-            // flood of ei events could starve the events added with
-            // addEvents() but let's hope it doesn't come to that.
+            // all actual pending ei events (or trigger reconnect on disconnect).
             queue_.push({true, 0U});
         }
-        // the pipefd data doesn't matter, it only exists to wake up the thread
-        // and potentially testCancel
+        // Drain the wakeup pipe completely so bursts of addEvent() do not cause
+        // redundant poll() wakeups.
         if (pfds[PIPEFD].revents & POLLIN) {
             char buf[64];
-            read(pipe_r_, buf, sizeof(buf)); // discard
+            while (read(pipe_r_, buf, sizeof(buf)) > 0) {
+                // discard
+            }
         }
     }
     Thread::testCancel();

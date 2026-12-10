@@ -107,6 +107,28 @@ ArgParser::parseClientArgs(ClientArgs& args, int argc, const char* const* argv)
             // define scroll
             args.m_yscroll = atoi(argv[++i]);
         }
+        else if (isArg(i, argc, argv, NULL, "--connect-timeout", 1)) {
+            const char* val = argv[++i];
+            char* endptr = nullptr;
+            double timeout = strtod(val, &endptr);
+            if (!endptr || endptr == val || *endptr != '\0' || !(timeout >= 1.0 && timeout <= 60.0)) {
+                LOG((CLOG_PRINT "%s: invalid --connect-timeout value (expected 1..60 seconds)" BYE,
+                     args.m_exename.c_str(), args.m_exename.c_str()));
+                return false;
+            }
+            args.m_connectTimeout = timeout;
+        }
+        else if (isArg(i, argc, argv, NULL, "--keepalive-timeout", 1)) {
+            const char* val = argv[++i];
+            char* endptr = nullptr;
+            double timeout = strtod(val, &endptr);
+            if (!endptr || endptr == val || *endptr != '\0' || !(timeout >= 3.0 && timeout <= 300.0)) {
+                LOG((CLOG_PRINT "%s: invalid --keepalive-timeout value (expected 3..300 seconds)" BYE,
+                     args.m_exename.c_str(), args.m_exename.c_str()));
+                return false;
+            }
+            args.m_keepAliveTimeout = timeout;
+        }
         else {
             if (i + 1 == argc) {
                 args.m_barrierAddress = argv[i];

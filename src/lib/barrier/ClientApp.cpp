@@ -66,7 +66,8 @@ ClientApp::ClientApp(IEventQueue* events, CreateTaskBarReceiverFunc createTaskBa
     App(events, createTaskBarReceiver, new ClientArgs()),
     m_client(NULL),
     m_clientScreen(NULL),
-    m_serverAddress(NULL)
+    m_serverAddress(NULL),
+    m_retryTime(0.0)
 {
 }
 
@@ -129,6 +130,10 @@ ClientApp::help()
            << HELP_COMMON_INFO_1 << WINAPI_INFO << HELP_SYS_INFO
            << "      --yscroll <delta>    defines the vertical scrolling delta, which is\n"
            << "                           120 by default.\n"
+           << "      --connect-timeout <sec>  connection handshake timeout in seconds (1..60,\n"
+           << "                           default 5).\n"
+           << "      --keepalive-timeout <sec> override server keepalive dead-peer timeout in\n"
+           << "                           seconds (3..300).\n"
            << HELP_COMMON_INFO_2
            << "\n"
            << "Default options are marked with a *\n"
@@ -203,31 +208,27 @@ ClientApp::updateStatus(const String& msg)
 void
 ClientApp::resetRestartTimeout()
 {
-    // retry time can nolonger be changed
-    //s_retryTime = 0.0;
+    m_retryTime = 0.0;
 }
 
 
 double
 ClientApp::nextRestartTimeout()
 {
-    // retry at a constant rate (Issue 52)
-    return RETRY_TIME;
-
-    /*
-    // choose next restart timeout.  we start with rapid retries
-    // then slow down.
-    if (s_retryTime < 1.0) {
-    s_retryTime = 1.0;
+    // Fast initial recovery on transient drops, backed off up to 5s when server is offline
+    if (m_retryTime < 0.5) {
+        m_retryTime = 0.5;
     }
-    else if (s_retryTime < 3.0) {
-    s_retryTime = 3.0;
+    else if (m_retryTime < 1.0) {
+        m_retryTime = 1.0;
+    }
+    else if (m_retryTime < 2.0) {
+        m_retryTime = 2.0;
     }
     else {
-    s_retryTime = 5.0;
+        m_retryTime = 5.0;
     }
-    return s_retryTime;
-    */
+    return m_retryTime;
 }
 
 
@@ -283,7 +284,7 @@ void
 ClientApp::scheduleClientRestart(double retryTime)
 {
     // install a timer and handler to retry later
-    LOG((CLOG_DEBUG "retry in %.0f seconds", retryTime));
+    LOG((CLOG_DEBUG "retry in %.1f seconds", retryTime));
     EventQueueTimer* timer = m_events->newOneShotTimer(retryTime, NULL);
     m_events->adoptHandler(Event::kTimer, timer,
         new TMethodEventJob<ClientApp>(this, &ClientApp::handleClientRestart, timer));
