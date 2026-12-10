@@ -45,3 +45,75 @@ jobs:
           cpack --config build/CPackConfig.cmake -G "DEB;TGZ" -B build/packages
           ls -lh build/packages/
           dpkg-deb --info build/packages/*.deb
+
+  macos-qt6:
+    name: macOS (arm64 / Qt6 / C++17)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install ninja cmake qt@6 openssl@3 googletest
+
+      - name: Configure
+        run: |
+          QT6_PREFIX="$(brew --prefix qt@6)"
+          OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+          GTEST_PREFIX="$(brew --prefix googletest)"
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT6_PREFIX};${GTEST_PREFIX}" \
+            -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
+            -DBARRIER_USE_EXTERNAL_GTEST=ON \
+            -DBARRIER_BUILD_GUI=ON \
+            -DBARRIER_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows-qt6:
+    name: Windows (x64 / MSVC / Qt6 / C++17)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+
+      - name: Install OpenSSL and GTest
+        shell: pwsh
+        run: |
+          choco install openssl ninja -y --no-progress
+          vcpkg install gtest:x64-windows
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $vcpkgToolchain = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          $opensslRoot = "C:/Program Files/OpenSSL-Win64"
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkgToolchain" `
+            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" `
+            -DOPENSSL_ROOT_DIR="$opensslRoot" `
+            -DBARRIER_USE_EXTERNAL_GTEST=ON `
+            -DBARRIER_BUILD_GUI=ON `
+            -DBARRIER_BUILD_TESTS=ON
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:Qt6_DIR\bin;C:\Program Files\OpenSSL-Win64\bin;$env:PATH"
+          ctest --test-dir build -C Release --output-on-failure

@@ -26,7 +26,9 @@
 #include "AboutDialog.h"
 #include "ServerConfigDialog.h"
 #include "SettingsDialog.h"
+#if BARRIER_HAVE_ZEROCONF
 #include "ZeroconfService.h"
+#endif
 #include "DataDownloader.h"
 #include "CommandProcess.h"
 #include "FingerprintAcceptDialog.h"
@@ -206,7 +208,9 @@ MainWindow::~MainWindow()
 
     saveSettings();
 
+#if BARRIER_HAVE_ZEROCONF
     delete m_pZeroconfService;
+#endif
     delete m_DownloadMessageBox;
     delete m_BonjourInstall;
     delete m_pSslCertificate;
@@ -1003,6 +1007,7 @@ bool MainWindow::event(QEvent* event)
 
 void MainWindow::updateZeroconfService()
 {
+#if BARRIER_HAVE_ZEROCONF
     QMutexLocker locker(&m_UpdateZeroconfMutex);
 
     if (isBonjourRunning()) {
@@ -1017,6 +1022,7 @@ void MainWindow::updateZeroconfService()
             }
         }
     }
+#endif
 }
 
 void MainWindow::serverDetected(const QString name)

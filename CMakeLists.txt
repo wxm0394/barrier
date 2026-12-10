@@ -374,6 +374,16 @@ elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
             ${OPENSSL_ROOT}/lib/libssl.a
             ${OPENSSL_ROOT}/lib/libcrypto.a
         )
+    elseif (IS_DIRECTORY /opt/homebrew/opt/openssl@3 AND BREW_PROGRAM)
+        # brew (Apple Silicon OpenSSL 3)
+        set (OPENSSL_ROOT /opt/homebrew/opt/openssl@3)
+
+        include_directories (BEFORE SYSTEM ${OPENSSL_ROOT}/include)
+
+        set (OPENSSL_LIBS
+            ${OPENSSL_ROOT}/lib/libssl.a
+            ${OPENSSL_ROOT}/lib/libcrypto.a
+        )
     elseif (IS_DIRECTORY /opt/homebrew/opt/openssl AND BREW_PROGRAM)
         # brew
         set (OPENSSL_ROOT /opt/homebrew/opt/openssl)
@@ -384,6 +394,9 @@ elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
             ${OPENSSL_ROOT}/lib/libssl.a
             ${OPENSSL_ROOT}/lib/libcrypto.a
         )
+    else()
+        find_package (OpenSSL REQUIRED)
+        set (OPENSSL_LIBS OpenSSL::SSL OpenSSL::Crypto)
     endif()
 
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Linux")

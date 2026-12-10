@@ -53,11 +53,7 @@ set(GUI_SOURCE_FILES
     src/SslCertificate.cpp
     src/TrashScreenWidget.cpp
     src/VersionChecker.cpp
-    src/ZeroconfBrowser.cpp
-    src/ZeroconfRegister.cpp
-    src/ZeroconfServer.cpp
-    src/ZeroconfService.cpp
-    src/ZeroconfThread.cpp
+
 )
 
 set(GUI_HEADER_FILES
@@ -94,12 +90,7 @@ set(GUI_HEADER_FILES
     src/SslCertificate.h
     src/TrashScreenWidget.h
     src/VersionChecker.h
-    src/ZeroconfBrowser.h
-    src/ZeroconfRecord.h
-    src/ZeroconfRegister.h
-    src/ZeroconfServer.h
-    src/ZeroconfService.h
-    src/ZeroconfThread.h
+
 )
 
 set(GUI_UI_FILES
@@ -136,19 +127,44 @@ target_link_libraries(barrier net base io Qt6::Core Qt6::Widgets Qt6::Network ${
 target_compile_definitions (barrier PRIVATE -DBARRIER_VERSION_STAGE="${BARRIER_VERSION_STAGE}")
 target_compile_definitions (barrier PRIVATE -DBARRIER_REVISION="${BARRIER_REVISION}")
 
+set (BARRIER_HAVE_ZEROCONF 0)
 if (WIN32)
-    include_directories ($ENV{BONJOUR_SDK_HOME}/Include)
     find_library (DNSSD_LIB dnssd.lib
                   HINTS ENV BONJOUR_SDK_HOME
                   PATH_SUFFIXES "Lib/x64")
     set_target_properties (barrier PROPERTIES LINK_FLAGS "/NODEFAULTLIB:LIBCMT")
-    target_link_libraries (barrier ${DNSSD_LIB})
+    if (DNSSD_LIB)
+        set (BARRIER_HAVE_ZEROCONF 1)
+        target_include_directories (barrier PRIVATE $ENV{BONJOUR_SDK_HOME}/Include)
+        target_link_libraries (barrier ${DNSSD_LIB})
+    else()
+        message (STATUS "Bonjour SDK (dnssd.lib) not found on Windows; building GUI without Zeroconf auto-discovery")
+    endif()
 elseif (APPLE)
+    set (BARRIER_HAVE_ZEROCONF 1)
     find_library(APPSERVICES_LIB ApplicationServices)
     target_link_libraries(barrier ${APPSERVICES_LIB})
 else()
+    set (BARRIER_HAVE_ZEROCONF 1)
     target_link_libraries (barrier dns_sd)
 endif()
+
+if (BARRIER_HAVE_ZEROCONF)
+    target_sources (barrier PRIVATE
+        src/ZeroconfBrowser.cpp
+        src/ZeroconfRegister.cpp
+        src/ZeroconfServer.cpp
+        src/ZeroconfService.cpp
+        src/ZeroconfThread.cpp
+        src/ZeroconfBrowser.h
+        src/ZeroconfRecord.h
+        src/ZeroconfRegister.h
+        src/ZeroconfServer.h
+        src/ZeroconfService.h
+        src/ZeroconfThread.h
+    )
+endif()
+target_compile_definitions (barrier PRIVATE -DBARRIER_HAVE_ZEROCONF=${BARRIER_HAVE_ZEROCONF})
 
 if (HAVE_X11)
     target_link_libraries (barrier X11)

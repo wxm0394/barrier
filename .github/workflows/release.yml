@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version string without leading v (e.g. 2.5.0); defaults to 2.4.0'
+        description: 'Release version override (e.g. 2.5.0). Leave empty to derive from tag or commit.'
         required: false
         default: ''
 
@@ -15,48 +15,48 @@ permissions:
   contents: write
 
 jobs:
-  linux-release:
-    name: Linux Release (Ubuntu 24.04 / Qt6 / Wayland + X11)
+  build-linux:
+    name: Build Linux (x86_64 / Qt6 / Wayland + X11)
     runs-on: ubuntu-24.04
+    outputs:
+      version_raw: ${{ steps.ver.outputs.raw }}
+      tag_name: ${{ steps.ver.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Resolve release version
         id: ver
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            RAW="${{ github.event.inputs.version }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RAW="${GITHUB_REF#refs/tags/v}"
-          elif [[ -n "${{ inputs.version }}" ]]; then
-            RAW="${{ inputs.version }}"
-            RAW="${RAW#v}"
           else
-            RAW="2.4.0"
+            RAW="2.5.0-dev.${GITHUB_SHA::7}"
           fi
-
           BASE="${RAW%%-*}"
-          STAGE="release"
-          if [[ "${RAW}" == *-* ]]; then
-            STAGE="${RAW#*-}"
-          fi
-
-          IFS='.' read -r MAJOR MINOR PATCH <<< "${BASE}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
           MAJOR="${MAJOR:-2}"
-          MINOR="${MINOR:-4}"
+          MINOR="${MINOR:-5}"
           PATCH="${PATCH:-0}"
-
-          echo "raw=${RAW}" >> "${GITHUB_OUTPUT}"
-          echo "major=${MAJOR}" >> "${GITHUB_OUTPUT}"
-          echo "minor=${MINOR}" >> "${GITHUB_OUTPUT}"
-          echo "patch=${PATCH}" >> "${GITHUB_OUTPUT}"
-          echo "stage=${STAGE}" >> "${GITHUB_OUTPUT}"
-          echo "Resolved version: ${MAJOR}.${MINOR}.${PATCH} (stage=${STAGE}, raw=${RAW})"
+          if [[ "$RAW" == *-* ]]; then
+            STAGE="${RAW#*-}"
+          else
+            STAGE="release"
+          fi
+          echo "raw=${RAW}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${RAW}" >> "$GITHUB_OUTPUT"
+          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
+          echo "minor=${MINOR}" >> "$GITHUB_OUTPUT"
+          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
+          echo "stage=${STAGE}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            cmake ninja-build pkg-config dpkg-dev file patchelf \
-            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-wayland \
+            cmake ninja-build pkg-config file fuse libfuse2 \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools \
             libssl-dev libcurl4-openssl-dev \
             libavahi-compat-libdnssd-dev \
             libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
@@ -77,60 +77,184 @@ jobs:
             -DBARRIER_BUILD_LIBEI=ON \
             -DBARRIER_BUILD_TESTS=ON
 
-      - name: Build
-        run: cmake --build build --parallel
-
-      - name: Run tests
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Package .deb and .tar.gz via CPack
+      - name: Build & Test
         run: |
-          mkdir -p dist-out
-          cpack --config build/CPackConfig.cmake -G "DEB;TGZ" -B dist-out
-          dpkg-deb --info dist-out/*.deb
-          ls -lh dist-out/
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
 
-      - name: Build AppImage
-        env:
-          VERSION: ${{ steps.ver.outputs.raw }}
-          QMAKE: /usr/bin/qmake6
-          EXTRA_QT_PLUGINS: "wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"
-          LINUXDEPLOY_OUTPUT_VERSION: ${{ steps.ver.outputs.raw }}
+      - name: Package .deb, .tar.gz, and AppImage
         run: |
-          DESTDIR="${PWD}/AppDir" cmake --install build
+          mkdir -p release-assets
+          cpack --config build/CPackConfig.cmake -G "DEB;TGZ" -B release-assets
+          DESTDIR="$PWD/AppDir" cmake --install build
           curl -fSL -o linuxdeploy-x86_64.AppImage \
             https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
             https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
-
-          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
+          export QMAKE=/usr/lib/qt6/bin/qmake
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export VERSION="${{ steps.ver.outputs.raw }}"
+          ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
             --desktop-file AppDir/usr/share/applications/barrier.desktop \
-            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/barrier.png \
-            --executable AppDir/usr/bin/barrier \
-            --executable AppDir/usr/bin/barrierc \
+            --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/barrier.svg \
             --executable AppDir/usr/bin/barriers \
+            --executable AppDir/usr/bin/barrierc \
             --plugin qt \
             --output appimage
+          mv Barrier-*.AppImage "release-assets/barrier-${{ steps.ver.outputs.raw }}-linux-x86_64.AppImage"
+          ls -lh release-assets/
 
-          mv Barrier-*.AppImage dist-out/
-          ls -lh dist-out/
-
-      - name: Generate SHA256 checksums
-        run: |
-          (cd dist-out && sha256sum * > SHA256SUMS.txt)
-          cat dist-out/SHA256SUMS.txt
-
-      - name: Upload workflow artifacts
+      - name: Upload Linux assets
         uses: actions/upload-artifact@v4
         with:
-          name: barrier-linux-x86_64-${{ steps.ver.outputs.raw }}
-          path: dist-out/*
+          name: release-assets-linux
+          path: release-assets/*
+
+  build-macos:
+    name: Build macOS (arm64 / Qt6)
+    runs-on: macos-14
+    needs: build-linux
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install ninja cmake qt@6 openssl@3 googletest
+
+      - name: Configure, Build & Test
+        run: |
+          RAW="${{ needs.build-linux.outputs.version_raw }}"
+          BASE="${RAW%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+          STAGE="release"
+          [[ "$RAW" == *-* ]] && STAGE="${RAW#*-}"
+          QT6_PREFIX="$(brew --prefix qt@6)"
+          OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+          GTEST_PREFIX="$(brew --prefix googletest)"
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT6_PREFIX};${GTEST_PREFIX}" \
+            -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
+            -DBARRIER_VERSION_MAJOR="${MAJOR:-2}" \
+            -DBARRIER_VERSION_MINOR="${MINOR:-5}" \
+            -DBARRIER_VERSION_PATCH="${PATCH:-0}" \
+            -DBARRIER_VERSION_STAGE="${STAGE}" \
+            -DBARRIER_USE_EXTERNAL_GTEST=ON \
+            -DBARRIER_BUILD_GUI=ON \
+            -DBARRIER_BUILD_TESTS=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+      - name: Package macOS .dmg
+        run: |
+          mkdir -p release-assets stage-mac
+          QT6_PREFIX="$(brew --prefix qt@6)"
+          cmake --install build --prefix "$PWD/stage-mac"
+          APP_BUNDLE="$(find "$PWD/stage-mac" -maxdepth 3 -name 'Barrier.app' | head -n 1)"
+          if [ -n "$APP_BUNDLE" ]; then
+            "${QT6_PREFIX}/bin/macdeployqt" "$APP_BUNDLE" -dmg
+            mv "${APP_BUNDLE%.app}.dmg" "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.dmg"
+          else
+            tar -czf "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.tar.gz" -C build/bin .
+          fi
+          ls -lh release-assets/
+
+      - name: Upload macOS assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-macos
+          path: release-assets/*
+
+  build-windows:
+    name: Build Windows (x64 / MSVC / Qt6)
+    runs-on: windows-latest
+    needs: build-linux
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+
+      - name: Install OpenSSL and GTest
+        shell: pwsh
+        run: |
+          choco install openssl ninja -y --no-progress
+          vcpkg install gtest:x64-windows
+
+      - name: Configure, Build & Test
+        shell: pwsh
+        run: |
+          $raw = "${{ needs.build-linux.outputs.version_raw }}"
+          $base = ($raw -split '-')[0]
+          $parts = $base -split '\.'
+          $major = if ($parts.Length -ge 1) { $parts[0] } else { "2" }
+          $minor = if ($parts.Length -ge 2) { $parts[1] } else { "5" }
+          $patch = if ($parts.Length -ge 3) { $parts[2] } else { "0" }
+          $stage = if ($raw -match '-') { $raw.Substring($raw.IndexOf('-') + 1) } else { "release" }
+          $vcpkgToolchain = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          $opensslRoot = "C:/Program Files/OpenSSL-Win64"
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkgToolchain" `
+            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" `
+            -DOPENSSL_ROOT_DIR="$opensslRoot" `
+            -DBARRIER_VERSION_MAJOR="$major" `
+            -DBARRIER_VERSION_MINOR="$minor" `
+            -DBARRIER_VERSION_PATCH="$patch" `
+            -DBARRIER_VERSION_STAGE="$stage" `
+            -DBARRIER_USE_EXTERNAL_GTEST=ON `
+            -DBARRIER_BUILD_GUI=ON `
+            -DBARRIER_BUILD_TESTS=ON
+          cmake --build build --config Release --parallel
+          $env:PATH = "$env:Qt6_DIR\bin;C:\Program Files\OpenSSL-Win64\bin;$env:PATH"
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package Windows portable .zip
+        shell: pwsh
+        run: |
+          $raw = "${{ needs.build-linux.outputs.version_raw }}"
+          $pkgDir = "pkg-win/barrier-$raw-windows-x64"
+          New-Item -ItemType Directory -Force -Path $pkgDir, "release-assets" | Out-Null
+          Copy-Item build/bin/Release/barrier.exe, build/bin/Release/barriers.exe, build/bin/Release/barrierc.exe $pkgDir/
+          Copy-Item "C:/Program Files/OpenSSL-Win64/bin/libssl-3-x64.dll", "C:/Program Files/OpenSSL-Win64/bin/libcrypto-3-x64.dll" $pkgDir/ -ErrorAction SilentlyContinue
+          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations "$pkgDir/barrier.exe"
+          Compress-Archive -Path "$pkgDir/*" -DestinationPath "release-assets/barrier-$raw-windows-x64.zip"
+          Get-ChildItem release-assets
+
+      - name: Upload Windows assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-windows
+          path: release-assets/*
+
+  publish-release:
+    name: Publish Cross-Platform GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [build-linux, build-macos, build-windows]
+    steps:
+      - name: Download all platform assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.build-linux.outputs.tag_name }}
+          name: "Barrier ${{ needs.build-linux.outputs.tag_name }}"
           generate_release_notes: true
-          files: dist-out/*
+          files: release-assets/*
