@@ -17,6 +17,7 @@
 #pragma once
 
 #include "config.h"
+#include <cstdint>
 
 #include "barrier/PlatformScreen.h"
 #include "barrier/KeyMap.h"

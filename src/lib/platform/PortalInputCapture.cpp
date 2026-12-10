@@ -15,6 +15,7 @@
 */
 
 #include "platform/PortalInputCapture.h"
+#include <cstdint>
 
 #if HAVE_LIBPORTAL_INPUTCAPTURE
 

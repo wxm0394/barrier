@@ -15,6 +15,7 @@
 */
 
 #include "platform/EiScreen.h"
+#include <cstdint>
 
 #include "platform/EiEventQueueBuffer.h"
 #include "platform/PortalRemoteDesktop.h"

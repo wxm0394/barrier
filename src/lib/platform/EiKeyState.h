@@ -17,6 +17,7 @@
 #pragma once
 
 #include "platform/EiScreen.h"
+#include <cstdint>
 #include "barrier/KeyState.h"
 
 struct xkb_context;

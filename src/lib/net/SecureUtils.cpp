@@ -44,6 +44,7 @@
 */
 
 #include "SecureUtils.h"
+#include <cstdint>
 #include "base/String.h"
 #include "base/finally.h"
 #include "io/filesystem.h"

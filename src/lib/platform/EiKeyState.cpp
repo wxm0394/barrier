@@ -15,6 +15,7 @@
 */
 
 #include "platform/EiKeyState.h"
+#include <cstdint>
 #include "platform/XKBUtil.h"
 
 #include "base/Log.h"

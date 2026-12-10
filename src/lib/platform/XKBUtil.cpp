@@ -17,6 +17,7 @@
  */
 
 #include "platform/XKBUtil.h"
+#include <cstdint>
 
 #include "barrier/key_types.h"
 
