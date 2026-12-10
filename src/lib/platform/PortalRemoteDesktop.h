@@ -82,5 +82,6 @@ private:
     gulong selection_transfer_signal_id_ = 0;
     gulong selection_owner_changed_signal_id_ = 0;
     guint session_iteration_ = 0; /// The number of successful sessions we've had already
+    bool clipboard_retried_ = false;
 };
 

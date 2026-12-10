@@ -280,6 +280,7 @@ if (UNIX)
         check_symbol_exists (xdp_portal_create_remote_desktop_session_full "libportal/portal.h" HAVE_LIBPORTAL_CREATE_REMOTE_DESKTOP_SESSION_FULL)
         check_symbol_exists (xdp_input_capture_session_connect_to_eis "libportal/inputcapture.h" HAVE_LIBPORTAL_INPUTCAPTURE)
         check_symbol_exists (xdp_session_request_clipboard "libportal/portal.h;libportal/clipboard.h" HAVE_LIBPORTAL_CLIPBOARD)
+        check_symbol_exists (xdp_input_capture_session_get_restore_token "libportal/inputcapture.h" HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE)
         check_cxx_source_compiles ("#include <libportal/portal.h>
             int main() { XdpOutputType out = XDP_OUTPUT_NONE; (void)out; return 0; }
         " HAVE_LIBPORTAL_OUTPUT_NONE)

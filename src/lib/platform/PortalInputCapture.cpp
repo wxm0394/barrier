@@ -21,6 +21,7 @@
 
 #include "base/Log.h"
 #include "platform/EiClipboard.h"
+#include "platform/PortalRestoreToken.h"
 #if HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
 #endif
@@ -192,21 +193,9 @@ void PortalInputCapture::cb_session_closed(XdpSession* session)
     signals_[SESSION_CLOSED] = 0;
 }
 
-void PortalInputCapture::cb_init_input_capture_session(GObject* object, GAsyncResult* res)
+void PortalInputCapture::setup_session(XdpInputCaptureSession* session)
 {
-    LOG((CLOG_DEBUG "Session ready"));
     g_autoptr(GError) error = nullptr;
-
-    auto session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(object), res, &error);
-    if (!session) {
-        LOG((CLOG_ERR "Failed to initialize InputCapture session, quitting: %s", error->message));
-        g_main_loop_quit(glib_main_loop_);
-        events_->addEvent(Event(Event::kQuit));
-        return;
-    }
-
-    session_ = session;
-
     auto fd = xdp_input_capture_session_connect_to_eis(session, &error);
     if (fd < 0) {
             LOG((CLOG_ERR "Failed to connect to EIS: %s", error->message));
@@ -251,6 +240,46 @@ void PortalInputCapture::cb_init_input_capture_session(GObject* object, GAsyncRe
     cb_zones_changed(session_, nullptr);
 }
 
+void PortalInputCapture::cb_init_input_capture_session(GObject* object, GAsyncResult* res)
+{
+    LOG((CLOG_DEBUG "Session ready"));
+    g_autoptr(GError) error = nullptr;
+
+    auto session = xdp_portal_create_input_capture_session_finish(XDP_PORTAL(object), res, &error);
+    if (!session) {
+        LOG((CLOG_ERR "Failed to initialize InputCapture session, quitting: %s", error->message));
+        g_main_loop_quit(glib_main_loop_);
+        events_->addEvent(Event(Event::kQuit));
+        return;
+    }
+
+    session_ = session;
+    setup_session(session);
+}
+
+#if HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
+void PortalInputCapture::cb_session_started(GObject* object, GAsyncResult* res)
+{
+    g_autoptr(GError) error = nullptr;
+    auto* session = XDP_INPUT_CAPTURE_SESSION(object);
+    if (!xdp_input_capture_session_start_finish(session, res, &error)) {
+        LOG((CLOG_ERR "Failed to start InputCapture v2 session, quitting: %s",
+             error ? error->message : "unknown error"));
+        g_main_loop_quit(glib_main_loop_);
+        events_->addEvent(Event(Event::kQuit));
+        return;
+    }
+
+    const char* token = xdp_input_capture_session_get_restore_token(session);
+    if (token && token[0] != '\0') {
+        PortalRestoreToken::save(PortalRestoreToken::Kind::InputCapture, token);
+        LOG((CLOG_DEBUG "saved input capture portal restore token"));
+    }
+
+    setup_session(session);
+}
+#endif
+
 void PortalInputCapture::cb_set_pointer_barriers(GObject* object, GAsyncResult* res)
 {
     g_autoptr(GError) error = nullptr;
@@ -285,6 +314,39 @@ void PortalInputCapture::cb_set_pointer_barriers(GObject* object, GAsyncResult* 
 
 gboolean PortalInputCapture::init_input_capture_session()
 {
+#if HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
+    {
+        g_autoptr(GError) error = nullptr;
+        auto* session = xdp_portal_create_input_capture_session2_sync(portal_, nullptr, &error);
+        if (session) {
+            session_ = session;
+#if HAVE_LIBPORTAL_CLIPBOARD
+            xdp_session_request_clipboard(xdp_input_capture_session_get_session(session));
+#endif
+            xdp_input_capture_session_set_session_persistence(
+                session, XDP_INPUT_CAPTURE_SESSION_PERSISTENCE_PERSISTENT);
+            const std::string saved = PortalRestoreToken::load(PortalRestoreToken::Kind::InputCapture);
+            if (!saved.empty()) {
+                xdp_input_capture_session_set_restore_token(session, saved.c_str());
+                LOG((CLOG_DEBUG "Setting up InputCapture v2 session with saved restore token"));
+            } else {
+                LOG((CLOG_DEBUG "Setting up InputCapture v2 fresh session"));
+            }
+            xdp_input_capture_session_start(
+                session,
+                nullptr, // parent
+                static_cast<XdpInputCapability>(XDP_INPUT_CAPABILITY_KEYBOARD | XDP_INPUT_CAPABILITY_POINTER),
+                nullptr, // cancellable
+                [](GObject* obj, GAsyncResult* res, gpointer data) {
+                    reinterpret_cast<PortalInputCapture*>(data)->cb_session_started(obj, res);
+                },
+                this);
+            return false;
+        }
+        LOG((CLOG_DEBUG "InputCapture v2 unavailable (%s), falling back to v1",
+             error ? error->message : "unsupported"));
+    }
+#endif
     LOG((CLOG_DEBUG "Setting up the InputCapture session"));
     xdp_portal_create_input_capture_session(
                 portal_,

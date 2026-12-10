@@ -16,6 +16,9 @@
 
 #include "base/Log.h"
 #include "platform/PortalRemoteDesktop.h"
+#include "platform/PortalRestoreToken.h"
+#include <cstdlib>
+#include <cstring>
 #if HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
 #endif
@@ -117,7 +120,37 @@ void PortalRemoteDesktop::cb_session_started(GObject* object, GAsyncResult* res)
         return;
     }
 
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (!xdp_session_is_clipboard_enabled(session) && session_restore_token_ && !clipboard_retried_) {
+        LOG((CLOG_WARN "clipboard not enabled on restored remote desktop session, discarding restore token to retry"));
+        clipboard_retried_ = true;
+        PortalRestoreToken::clear(PortalRestoreToken::Kind::RemoteDesktop);
+        free(session_restore_token_);
+        session_restore_token_ = nullptr;
+        if (selection_transfer_signal_id_) {
+            g_signal_handler_disconnect(session, selection_transfer_signal_id_);
+            selection_transfer_signal_id_ = 0;
+        }
+        if (selection_owner_changed_signal_id_) {
+            g_signal_handler_disconnect(session, selection_owner_changed_signal_id_);
+            selection_owner_changed_signal_id_ = 0;
+        }
+        if (session_signal_id_) {
+            g_signal_handler_disconnect(session, session_signal_id_);
+            session_signal_id_ = 0;
+        }
+        g_clear_object(&session_);
+        reconnect(0);
+        return;
+    }
+#endif
+
+    free(session_restore_token_);
     session_restore_token_ = xdp_session_get_restore_token(session);
+    if (session_restore_token_ && session_restore_token_[0] != '\0') {
+        PortalRestoreToken::save(PortalRestoreToken::Kind::RemoteDesktop, session_restore_token_);
+        LOG((CLOG_DEBUG "saved remote desktop portal restore token"));
+    }
 
     // ConnectToEIS requires version 2 of the xdg-desktop-portal (and the same
     // version in the impl.portal), i.e. you'll need an updated compositor on
@@ -205,14 +238,21 @@ xdp_portal_create_remote_desktop_session_full(XdpPortal              *portal,
 
 gboolean PortalRemoteDesktop::init_remote_desktop_session()
 {
-    LOG((CLOG_DEBUG "Setting up the RemoteDesktop session with restore token %s", session_restore_token_));
+    if (!session_restore_token_) {
+        const std::string saved = PortalRestoreToken::load(PortalRestoreToken::Kind::RemoteDesktop);
+        if (!saved.empty()) {
+            session_restore_token_ = strdup(saved.c_str());
+        }
+    }
+    LOG((CLOG_DEBUG "Setting up the RemoteDesktop session (%s)",
+         session_restore_token_ ? "with saved restore token" : "fresh session"));
     xdp_portal_create_remote_desktop_session_full(
                 portal_,
                 static_cast<XdpDeviceType>(XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD),
                 XDP_OUTPUT_NONE,
                 XDP_REMOTE_DESKTOP_FLAG_NONE,
                 XDP_CURSOR_MODE_HIDDEN,
-                XDP_PERSIST_MODE_TRANSIENT,
+                XDP_PERSIST_MODE_PERSISTENT,
                 session_restore_token_,
                 nullptr, // cancellable
                 [](GObject *obj, GAsyncResult *res, gpointer data) {
