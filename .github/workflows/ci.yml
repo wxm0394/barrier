@@ -52,25 +52,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          host: 'mac'
+          target: 'desktop'
+          arch: 'clang_64'
+
       - name: Install dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
-          brew install ninja cmake qt@6 openssl@3 googletest
+          brew install ninja openssl@3 googletest
 
       - name: Configure
         run: |
-          QT6_PREFIX="$(brew --prefix qt@6)"
           OPENSSL_PREFIX="$(brew --prefix openssl@3)"
           GTEST_PREFIX="$(brew --prefix googletest)"
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="${QT6_PREFIX};${GTEST_PREFIX}" \
+            -DCMAKE_PREFIX_PATH="${Qt6_DIR};${GTEST_PREFIX}" \
             -DOPENSSL_ROOT_DIR="${OPENSSL_PREFIX}" \
             -DBARRIER_USE_EXTERNAL_GTEST=ON \
             -DBARRIER_BUILD_GUI=ON \
             -DBARRIER_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: |
+          export PATH="${Qt6_DIR}/bin:${PATH}"
+          cmake --build build --parallel
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
