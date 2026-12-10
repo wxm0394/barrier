@@ -48,7 +48,7 @@ jobs:
 
   macos-qt6:
     name: macOS (arm64 / Qt6 / C++17)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 

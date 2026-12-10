@@ -114,7 +114,7 @@ jobs:
 
   build-macos:
     name: Build macOS (arm64 / Qt6)
-    runs-on: macos-15
+    runs-on: macos-latest
     needs: build-linux
     steps:
       - uses: actions/checkout@v4
@@ -148,15 +148,21 @@ jobs:
 
       - name: Package macOS .dmg
         run: |
-          mkdir -p release-assets stage-mac
-          QT6_PREFIX="$(brew --prefix qt@6)"
-          cmake --install build --prefix "$PWD/stage-mac"
-          APP_BUNDLE="$(find "$PWD/stage-mac" -maxdepth 3 -name 'Barrier.app' | head -n 1)"
-          if [ -n "$APP_BUNDLE" ]; then
-            "${QT6_PREFIX}/bin/macdeployqt" "$APP_BUNDLE" -dmg
-            mv "${APP_BUNDLE%.app}.dmg" "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.dmg"
+          mkdir -p release-assets
+          BUILT_DMG="$(find build/bundle -maxdepth 2 -name 'Barrier-*.dmg' | head -n 1)"
+          if [ -n "$BUILT_DMG" ]; then
+            cp "$BUILT_DMG" "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.dmg"
           else
-            tar -czf "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.tar.gz" -C build/bin .
+            mkdir -p stage-mac
+            QT6_PREFIX="$(brew --prefix qt@6)"
+            cmake --install build --prefix "$PWD/stage-mac"
+            APP_BUNDLE="$(find "$PWD/stage-mac" -maxdepth 3 -name 'Barrier.app' | head -n 1)"
+            if [ -n "$APP_BUNDLE" ]; then
+              "${QT6_PREFIX}/bin/macdeployqt" "$APP_BUNDLE" -dmg
+              mv "${APP_BUNDLE%.app}.dmg" "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.dmg"
+            else
+              tar -czf "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-arm64.tar.gz" -C build/bin .
+            fi
           fi
           ls -lh release-assets/
 
