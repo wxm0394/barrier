@@ -114,7 +114,7 @@ jobs:
 
   build-macos:
     name: Build macOS (arm64 / Qt6)
-    runs-on: macos-latest
+    runs-on: macos-14
     needs: build-linux
     steps:
       - uses: actions/checkout@v4
