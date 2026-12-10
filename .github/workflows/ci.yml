@@ -47,8 +47,8 @@ jobs:
           dpkg-deb --info build/packages/*.deb
 
   macos-qt6:
-    name: macOS (arm64 / Qt6 / C++17)
-    runs-on: macos-15
+    name: macOS (x86_64 / Qt6 / C++17)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
