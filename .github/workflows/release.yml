@@ -56,7 +56,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config file fuse libfuse2 \
-            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-wayland \
             libssl-dev libcurl4-openssl-dev \
             libavahi-compat-libdnssd-dev \
             libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
@@ -94,6 +94,7 @@ jobs:
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
           export QMAKE=/usr/lib/qt6/bin/qmake
           export APPIMAGE_EXTRACT_AND_RUN=1
+          export EXTRA_QT_PLUGINS="wayland-graphics-integration-client;wayland-decoration-client;platforms"
           export VERSION="${{ steps.ver.outputs.raw }}"
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
@@ -167,8 +168,9 @@ jobs:
             cmake --install build --prefix "$PWD/stage-mac"
             APP_BUNDLE="$(find "$PWD/stage-mac" -maxdepth 3 -name 'Barrier.app' | head -n 1)"
             if [ -n "$APP_BUNDLE" ]; then
-              "${Qt6_DIR}/bin/macdeployqt" "$APP_BUNDLE" -dmg
-              mv "${APP_BUNDLE%.app}.dmg" "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-x86_64.dmg"
+              "${Qt6_DIR}/bin/macdeployqt" "$APP_BUNDLE"
+              codesign --force --deep --sign - "$APP_BUNDLE"
+              hdiutil create -volname "Barrier" -srcfolder "$APP_BUNDLE" -ov -format UDZO "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-x86_64.dmg"
             else
               tar -czf "release-assets/barrier-${{ needs.build-linux.outputs.version_raw }}-macos-x86_64.tar.gz" -C build/bin .
             fi
@@ -239,7 +241,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $pkgDir, "release-assets" | Out-Null
           Copy-Item build/bin/barrier.exe, build/bin/barriers.exe, build/bin/barrierc.exe $pkgDir/
           Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/libssl-3-x64.dll", "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/libcrypto-3-x64.dll" $pkgDir/ -ErrorAction SilentlyContinue
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations "$pkgDir/barrier.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --compiler-runtime "$pkgDir/barrier.exe"
+          if ($env:VCToolsRedistDir) {
+            $crtDir = Get-ChildItem -Path "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($crtDir) {
+              Copy-Item "$($crtDir.FullName)\vcruntime140.dll", "$($crtDir.FullName)\vcruntime140_1.dll", "$($crtDir.FullName)\msvcp140.dll" $pkgDir/ -ErrorAction SilentlyContinue
+            }
+          }
           Compress-Archive -Path "$pkgDir/*" -DestinationPath "release-assets/barrier-$raw-windows-x64.zip"
           Get-ChildItem release-assets
 
