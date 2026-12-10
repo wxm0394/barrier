@@ -339,6 +339,7 @@ endif()
 #
 if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
     find_package (OpenSSL REQUIRED)
+    include_directories (${OPENSSL_INCLUDE_DIR})
     set (OPENSSL_LIBS OpenSSL::SSL OpenSSL::Crypto)
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
     find_program(APT_PROGRAM "apt")
