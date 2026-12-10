@@ -93,3 +93,46 @@ TEST(ClientArgsParsingTests, parseClientArgs_unrecognizedArg_returnFalse)
 
     EXPECT_FALSE(result);
 }
+
+TEST(ClientArgsParsingTests, parseClientArgs_defaultTimeouts)
+{
+    ClientArgs clientArgs;
+    EXPECT_DOUBLE_EQ(5.0, clientArgs.m_connectTimeout);
+    EXPECT_DOUBLE_EQ(0.0, clientArgs.m_keepAliveTimeout);
+}
+
+TEST(ClientArgsParsingTests, parseClientArgs_validTimeouts_setsValues)
+{
+    NiceMock<MockArgParser> argParser;
+    ON_CALL(argParser, parseGenericArgs(_, _, _)).WillByDefault(Invoke(client_stubParseGenericArgs));
+    ON_CALL(argParser, checkUnexpectedArgs()).WillByDefault(Invoke(client_stubCheckUnexpectedArgs));
+    ClientArgs clientArgs;
+    const char* cmd[] = {
+        "stub", "--connect-timeout", "8.5", "--keepalive-timeout", "20", "192.168.1.10"
+    };
+
+    bool result = argParser.parseClientArgs(clientArgs, 6, cmd);
+
+    EXPECT_TRUE(result);
+    EXPECT_DOUBLE_EQ(8.5, clientArgs.m_connectTimeout);
+    EXPECT_DOUBLE_EQ(20.0, clientArgs.m_keepAliveTimeout);
+    EXPECT_EQ("192.168.1.10", clientArgs.m_barrierAddress);
+}
+
+TEST(ClientArgsParsingTests, parseClientArgs_invalidTimeouts_returnFalse)
+{
+    NiceMock<MockArgParser> argParser;
+    ON_CALL(argParser, parseGenericArgs(_, _, _)).WillByDefault(Invoke(client_stubParseGenericArgs));
+    ON_CALL(argParser, checkUnexpectedArgs()).WillByDefault(Invoke(client_stubCheckUnexpectedArgs));
+
+    {
+        ClientArgs clientArgs;
+        const char* cmd[] = { "stub", "--connect-timeout", "0.2", "192.168.1.10" };
+        EXPECT_FALSE(argParser.parseClientArgs(clientArgs, 4, cmd));
+    }
+    {
+        ClientArgs clientArgs;
+        const char* cmd[] = { "stub", "--keepalive-timeout", "abc", "192.168.1.10" };
+        EXPECT_FALSE(argParser.parseClientArgs(clientArgs, 4, cmd));
+    }
+}

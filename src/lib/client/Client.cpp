@@ -504,6 +504,9 @@ Client::setupScreen()
 
     m_ready  = false;
     m_server = new ServerProxy(this, m_stream, m_events);
+    if (m_args.m_keepAliveTimeout > 0.0) {
+        m_server->setKeepAliveTimeoutOverride(m_args.m_keepAliveTimeout);
+    }
     m_events->adoptHandler(m_events->forIScreen().shapeChanged(),
                             getEventTarget(),
                             new TMethodEventJob<Client>(this,
@@ -519,7 +522,8 @@ Client::setupTimer()
 {
     assert(m_timer == NULL);
 
-    m_timer = m_events->newOneShotTimer(15.0, NULL);
+    const double connectTimeout = (m_args.m_connectTimeout > 0.0) ? m_args.m_connectTimeout : 5.0;
+    m_timer = m_events->newOneShotTimer(connectTimeout, NULL);
     m_events->adoptHandler(Event::kTimer, m_timer,
                             new TMethodEventJob<Client>(this,
                                 &Client::handleConnectTimeout));
@@ -559,6 +563,7 @@ Client::cleanupConnection()
 void
 Client::cleanupScreen()
 {
+    m_active = false;
     if (m_server != NULL) {
         if (m_ready) {
             m_screen->disable();
