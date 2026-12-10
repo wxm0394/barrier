@@ -406,8 +406,11 @@ SecureSocket::initContext(bool server)
         return;
     }
 
-    // enforce TLS 1.2 or higher
+    // enforce TLS 1.2 or higher and harden TLS options/buffer handling
     SSL_CTX_set_min_proto_version(m_ssl->m_context, TLS1_2_VERSION);
+    SSL_CTX_set_options(m_ssl->m_context, SSL_OP_NO_COMPRESSION);
+    SSL_CTX_set_mode(m_ssl->m_context,
+                     SSL_MODE_RELEASE_BUFFERS | SSL_MODE_ENABLE_PARTIAL_WRITE);
 
     if (security_level_ == ConnectionSecurityLevel::ENCRYPTED_AUTHENTICATED) {
         // We want to ask for peer certificate, but not verify it. If we don't ask for peer
