@@ -80,13 +80,17 @@ fi
 
 info "Using macdeployqt: $DEPLOYQT"
 
-# Use macdeployqt to include libraries and create dmg
+# Use macdeployqt to include libraries, ad-hoc sign, and create dmg
 if [ "$B_BUILDTYPE" = "Release" ]; then
-    info "Building Release disk image (dmg)"
-    "$DEPLOYQT" Barrier.app -dmg \
+    info "Deploying Qt frameworks into Barrier.app"
+    "$DEPLOYQT" Barrier.app \
     -executable="$B_BARRIERC" \
     -executable="$B_BARRIERS" || exit 1
-    mv "Barrier.dmg" "Barrier-$B_VERSION.dmg" || exit 1
+    info "Applying ad-hoc code signature to Barrier.app"
+    codesign --force --deep --sign - Barrier.app || exit 1
+    info "Building Release disk image (dmg)"
+    rm -f "Barrier-$B_VERSION.dmg"
+    hdiutil create -volname "Barrier" -srcfolder Barrier.app -ov -format UDZO "Barrier-$B_VERSION.dmg" || exit 1
     success "Created Barrier-$B_VERSION.dmg"
 else
     warn "Disk image (dmg) only created for Release builds"
@@ -94,5 +98,6 @@ else
     "$DEPLOYQT" Barrier.app -no-strip \
     -executable="$B_BARRIERC" \
     -executable="$B_BARRIERS" || exit 1
+    codesign --force --deep --sign - Barrier.app || true
     success "Bundle created successfully"
 fi

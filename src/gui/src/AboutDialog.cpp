@@ -29,7 +29,10 @@ AboutDialog::AboutDialog(QWidget* parent, const QString& barrierApp) :
 
 	m_versionChecker.setApp(barrierApp);
 	QString version = m_versionChecker.getVersion();
-	version = version + '-' + BARRIER_VERSION_STAGE;
+	const QString stage = QStringLiteral(BARRIER_VERSION_STAGE);
+	if (!stage.isEmpty() && stage != QStringLiteral("release") && !version.contains(stage)) {
+		version = version + '-' + stage;
+	}
 #ifdef BARRIER_REVISION
     version +=  '-';
     version += BARRIER_REVISION;
