@@ -1230,22 +1230,26 @@ bool MainWindow::isServiceRunning(QString name)
         return false;
     }
 
-    auto array = name.toLocal8Bit();
-    SC_HANDLE hService = OpenService(hSCManager, array.data(), SERVICE_QUERY_STATUS);
+    SC_HANDLE hService = OpenServiceW(
+        hSCManager, reinterpret_cast<LPCWSTR>(name.utf16()), SERVICE_QUERY_STATUS);
 
     if (hService == NULL) {
         appendLogDebug("failed to open service: " + name);
+        CloseServiceHandle(hSCManager);
         return false;
     }
 
     SERVICE_STATUS status;
+    bool running = false;
     if (QueryServiceStatus(hService, &status)) {
         if (status.dwCurrentState == SERVICE_RUNNING) {
-            return true;
+            running = true;
         }
     }
 
-    return false;
+    CloseServiceHandle(hService);
+    CloseServiceHandle(hSCManager);
+    return running;
 }
 #else
 bool MainWindow::isServiceRunning()
@@ -1299,7 +1303,7 @@ void MainWindow::downloadBonjour()
         m_DownloadMessageBox->setWindowTitle("Barrier");
         m_DownloadMessageBox->setIcon(QMessageBox::Information);
         m_DownloadMessageBox->setText("Installing Bonjour, please wait...");
-        m_DownloadMessageBox->setStandardButtons(0);
+        m_DownloadMessageBox->setStandardButtons(QMessageBox::NoButton);
         m_pCancelButton = m_DownloadMessageBox->addButton(
             tr("Cancel"), QMessageBox::RejectRole);
     }
