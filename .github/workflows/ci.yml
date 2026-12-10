@@ -39,3 +39,9 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Verify CPack packaging (.deb & .tar.gz)
+        run: |
+          cpack --config build/CPackConfig.cmake -G "DEB;TGZ" -B build/packages
+          ls -lh build/packages/
+          dpkg-deb --info build/packages/*.deb

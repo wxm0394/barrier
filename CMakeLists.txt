@@ -36,7 +36,6 @@ if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 
 include (cmake/Version.cmake)
-include (cmake/Package.cmake)
 
 # TODO: Find out why we need these, and remove them
 if (COMMAND cmake_policy)
@@ -465,6 +464,8 @@ endif()
 if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     configure_files (${CMAKE_CURRENT_SOURCE_DIR}/dist/rpm ${CMAKE_BINARY_DIR}/rpm)
     install(FILES res/barrier.svg DESTINATION share/icons/hicolor/scalable/apps)
+    install(FILES res/barrier.png DESTINATION share/icons/hicolor/256x256/apps)
+    install(FILES doc/barrierc.1 doc/barriers.1 DESTINATION share/man/man1)
     if("${VERSION_MAJOR}" STREQUAL "2")
         install(FILES res/barrier2.desktop DESTINATION share/applications)
     else()
@@ -479,3 +480,5 @@ endif()
 enable_testing()
 
 add_subdirectory (src)
+
+include (cmake/Package.cmake)

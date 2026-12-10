@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string without leading v (e.g. 2.5.0); defaults to 2.4.0'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  linux-release:
+    name: Linux Release (Ubuntu 24.04 / Qt6 / Wayland + X11)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            RAW="${{ inputs.version }}"
+            RAW="${RAW#v}"
+          else
+            RAW="2.4.0"
+          fi
+
+          BASE="${RAW%%-*}"
+          STAGE="release"
+          if [[ "${RAW}" == *-* ]]; then
+            STAGE="${RAW#*-}"
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${BASE}"
+          MAJOR="${MAJOR:-2}"
+          MINOR="${MINOR:-4}"
+          PATCH="${PATCH:-0}"
+
+          echo "raw=${RAW}" >> "${GITHUB_OUTPUT}"
+          echo "major=${MAJOR}" >> "${GITHUB_OUTPUT}"
+          echo "minor=${MINOR}" >> "${GITHUB_OUTPUT}"
+          echo "patch=${PATCH}" >> "${GITHUB_OUTPUT}"
+          echo "stage=${STAGE}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved version: ${MAJOR}.${MINOR}.${PATCH} (stage=${STAGE}, raw=${RAW})"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build pkg-config dpkg-dev file patchelf \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-wayland \
+            libssl-dev libcurl4-openssl-dev \
+            libavahi-compat-libdnssd-dev \
+            libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
+            libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev \
+            libgtest-dev libgmock-dev
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DBARRIER_VERSION_MAJOR=${{ steps.ver.outputs.major }} \
+            -DBARRIER_VERSION_MINOR=${{ steps.ver.outputs.minor }} \
+            -DBARRIER_VERSION_PATCH=${{ steps.ver.outputs.patch }} \
+            -DBARRIER_VERSION_STAGE=${{ steps.ver.outputs.stage }} \
+            -DBARRIER_USE_EXTERNAL_GTEST=ON \
+            -DBARRIER_BUILD_GUI=ON \
+            -DBARRIER_BUILD_LIBEI=ON \
+            -DBARRIER_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package .deb and .tar.gz via CPack
+        run: |
+          mkdir -p dist-out
+          cpack --config build/CPackConfig.cmake -G "DEB;TGZ" -B dist-out
+          dpkg-deb --info dist-out/*.deb
+          ls -lh dist-out/
+
+      - name: Build AppImage
+        env:
+          VERSION: ${{ steps.ver.outputs.raw }}
+          QMAKE: /usr/bin/qmake6
+          EXTRA_QT_PLUGINS: "wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"
+          LINUXDEPLOY_OUTPUT_VERSION: ${{ steps.ver.outputs.raw }}
+        run: |
+          DESTDIR="${PWD}/AppDir" cmake --install build
+          curl -fSL -o linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
+            --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/barrier.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/barrier.png \
+            --executable AppDir/usr/bin/barrier \
+            --executable AppDir/usr/bin/barrierc \
+            --executable AppDir/usr/bin/barriers \
+            --plugin qt \
+            --output appimage
+
+          mv Barrier-*.AppImage dist-out/
+          ls -lh dist-out/
+
+      - name: Generate SHA256 checksums
+        run: |
+          (cd dist-out && sha256sum * > SHA256SUMS.txt)
+          cat dist-out/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: barrier-linux-x86_64-${{ steps.ver.outputs.raw }}
+          path: dist-out/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist-out/*
