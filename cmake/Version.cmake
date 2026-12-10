@@ -1,10 +1,5 @@
 cmake_minimum_required (VERSION 3.20)
 
-set (BARRIER_VERSION_MAJOR 2)
-set (BARRIER_VERSION_MINOR 4)
-set (BARRIER_VERSION_PATCH 0)
-set (BARRIER_VERSION_STAGE "release")
-
 #
 # Barrier Version
 #
@@ -20,7 +15,7 @@ if (NOT DEFINED BARRIER_VERSION_MINOR)
     if (DEFINED ENV{BARRIER_VERSION_MINOR})
         set (BARRIER_VERSION_MINOR $ENV{BARRIER_VERSION_MINOR})
     else()
-        set (BARRIER_VERSION_MINOR 3)
+        set (BARRIER_VERSION_MINOR 4)
     endif()
 endif()
 
@@ -28,8 +23,7 @@ if (NOT DEFINED BARRIER_VERSION_PATCH)
     if (DEFINED ENV{BARRIER_VERSION_PATCH})
         set (BARRIER_VERSION_PATCH $ENV{BARRIER_VERSION_PATCH})
     else()
-        set (BARRIER_VERSION_PATCH 2)
-        message (WARNING "Barrier version wasn't set. Set to ${BARRIER_VERSION_MAJOR}.${BARRIER_VERSION_MINOR}.${BARRIER_VERSION_PATCH}")
+        set (BARRIER_VERSION_PATCH 0)
     endif()
 endif()
 
@@ -37,7 +31,7 @@ if (NOT DEFINED BARRIER_VERSION_STAGE)
     if (DEFINED ENV{BARRIER_VERSION_STAGE})
         set (BARRIER_VERSION_STAGE $ENV{BARRIER_VERSION_STAGE})
     else()
-        set (BARRIER_VERSION_STAGE "snapshot")
+        set (BARRIER_VERSION_STAGE "release")
     endif()
 endif()
 
