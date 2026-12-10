@@ -87,6 +87,11 @@ public:
     void setSequenceNumber(std::uint32_t) override;
     bool isPrimary() const override;
 
+    // Clipboard helpers for PortalRemoteDesktop / PortalInputCapture
+    void send_clipboard_event(Event::Type type, ClipboardID id);
+    EiClipboard* get_clipboard_cache() const { return clipboard_; }
+    std::size_t maximum_clipboard_size_kb() const { return maximum_clipboard_size_kb_; }
+
 protected:
     // IPlatformScreen overrides
     void handleSystemEvent(const Event& event, void*) override;
@@ -167,6 +172,10 @@ private:
 #if HAVE_LIBPORTAL_INPUTCAPTURE
     PortalInputCapture* portal_input_capture_ = nullptr;
 #endif
+
+    // Clipboard cache (used by remote desktop and socket backends)
+    EiClipboard* clipboard_ = nullptr;
+    std::size_t maximum_clipboard_size_kb_ = 3 * 1024;
 
     struct HotKeyItem {
     public:

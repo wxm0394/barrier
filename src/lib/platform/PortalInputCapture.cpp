@@ -20,7 +20,10 @@
 #if HAVE_LIBPORTAL_INPUTCAPTURE
 
 #include "base/Log.h"
-#include "platform/PortalInputCapture.h"
+#include "platform/EiClipboard.h"
+#if HAVE_LIBPORTAL_CLIPBOARD
+#include "platform/PortalClipboard.h"
+#endif
 
 #include <sys/un.h> // for EIS fd hack, remove
 #include <sys/socket.h> // for EIS fd hack, remove
@@ -32,6 +35,9 @@ enum signals {
     ACTIVATED,
     DEACTIVATED,
     ZONES_CHANGED,
+#if HAVE_LIBPORTAL_CLIPBOARD
+    SELECTION_TRANSFER,
+#endif
     _N_SIGNALS,
 };
 
@@ -41,6 +47,8 @@ PortalInputCapture::PortalInputCapture(EiScreen* screen, IEventQueue* events) :
     portal_(xdp_portal_new()),
     signals_(_N_SIGNALS)
 {
+    clipboard_ = new EiClipboard(kClipboardClipboard);
+
     glib_main_loop_ = g_main_loop_new(nullptr, true);
     glib_thread_ = std::make_unique<Thread>([this](){ glib_thread(); });
 
@@ -73,6 +81,10 @@ PortalInputCapture::~PortalInputCapture()
         g_signal_handler_disconnect(session_, signals_[ACTIVATED]);
         g_signal_handler_disconnect(session_, signals_[DEACTIVATED]);
         g_signal_handler_disconnect(session_, signals_[ZONES_CHANGED]);
+#if HAVE_LIBPORTAL_CLIPBOARD
+        if (signals_[SELECTION_TRANSFER] != 0)
+            g_signal_handler_disconnect(G_OBJECT(parent_session), signals_[SELECTION_TRANSFER]);
+#endif
         g_object_unref(session_);
     }
 
@@ -81,6 +93,60 @@ PortalInputCapture::~PortalInputCapture()
     }
     barriers_.clear();
     g_object_unref(portal_);
+    delete clipboard_;
+}
+
+EiClipboard* PortalInputCapture::get_clipboard(ClipboardID id) const
+{
+    if (id == kClipboardClipboard) {
+        return clipboard_;
+    }
+    return nullptr;
+}
+
+void PortalInputCapture::claim_clipboard() const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (!session_) {
+        LOG((CLOG_DEBUG "portal input capture clipboard claim deferred, no session yet"));
+        return;
+    }
+    XdpSession* parent_session = xdp_input_capture_session_get_session(session_);
+    PortalClipboard::claimOwnership(clipboard_, parent_session);
+#endif
+}
+
+void PortalInputCapture::read_clipboard_selection(XdpSession* session) const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    const std::size_t max_bytes = screen_->maximum_clipboard_size_kb() * 1024;
+    const char** mime_types = xdp_session_get_selection_mime_types(session);
+    if (!mime_types) {
+        LOG((CLOG_DEBUG "clipboard has no mime types available to read"));
+        return;
+    }
+    if (PortalClipboard::readSelectionIntoCache(clipboard_, session, mime_types, max_bytes)) {
+        screen_->send_clipboard_event(events_->forClipboard().clipboardGrabbed(), kClipboardClipboard);
+    }
+#else
+    (void)session;
+#endif
+}
+
+void PortalInputCapture::cb_selection_transfer(XdpSession* session, const char* mime_type,
+                                               std::uint32_t serial) const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (is_active_) {
+        LOG((CLOG_DEBUG "skipping clipboard selection transfer while input capture is active"));
+        return;
+    }
+    PortalClipboard::serveSelectionTransfer(clipboard_, session, mime_type, serial);
+#else
+    (void)session;
+    (void)mime_type;
+    (void)serial;
+#endif
 }
 
 gboolean PortalInputCapture::timeout_handler()
@@ -176,6 +242,11 @@ void PortalInputCapture::cb_init_input_capture_session(GObject* object, GAsyncRe
     signals_[SESSION_CLOSED] = g_signal_connect(G_OBJECT(parent_session), "closed",
                                                 G_CALLBACK(cb_session_closed_cb),
                                                 this);
+#if HAVE_LIBPORTAL_CLIPBOARD
+    signals_[SELECTION_TRANSFER] = g_signal_connect(G_OBJECT(parent_session), "selection-transfer",
+                                                    G_CALLBACK(cb_selection_transfer_cb),
+                                                    this);
+#endif
 
     cb_zones_changed(session_, nullptr);
 }
@@ -300,6 +371,21 @@ void PortalInputCapture::cb_activated(XdpInputCaptureSession* session, std::uint
     }
     activation_id_ = activation_id;
     is_active_ = true;
+
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (session_) {
+        XdpSession* parent_session = xdp_input_capture_session_get_session(session_);
+        const char** mime_types = xdp_session_get_selection_mime_types(parent_session);
+        if (mime_types && mime_types[0]) {
+            LOG((CLOG_DEBUG "clipboard current selection mime types: %s",
+                 PortalClipboard::formatMimeTypes(mime_types).c_str()));
+            if (!xdp_session_is_selection_owned_by_session(parent_session)) {
+                read_clipboard_selection(parent_session);
+            }
+        }
+        claim_clipboard();
+    }
+#endif
 }
 
 void PortalInputCapture::cb_deactivated(XdpInputCaptureSession* session,

@@ -30,6 +30,8 @@
 #include <libportal/inputcapture.h>
 
 
+class EiClipboard;
+
 class PortalInputCapture {
 public:
     PortalInputCapture(EiScreen *screen, IEventQueue *events);
@@ -39,6 +41,8 @@ public:
     void release();
     void release(double x, double y);
     bool is_active() const { return is_active_; }
+    EiClipboard* get_clipboard(ClipboardID id) const;
+    void claim_clipboard() const;
 
 private:
     void glib_thread();
@@ -53,6 +57,8 @@ private:
     void cb_deactivated(XdpInputCaptureSession* session, std::uint32_t activation_id,
                         GVariant* options);
     void cb_zones_changed(XdpInputCaptureSession *session, GVariant *options);
+    void cb_selection_transfer(XdpSession* session, const char* mime_type, std::uint32_t serial) const;
+    void read_clipboard_selection(XdpSession* session) const;
 
     /// g_signal_connect callback wrapper
     static void cb_session_closed_cb(XdpSession* session, gpointer data)
@@ -79,6 +85,11 @@ private:
     {
         reinterpret_cast<PortalInputCapture*>(data)->cb_zones_changed(session, options);
     }
+    static void cb_selection_transfer_cb(XdpSession* session, const char* mime_type,
+                                         guint serial, gpointer data)
+    {
+        reinterpret_cast<PortalInputCapture*>(data)->cb_selection_transfer(session, mime_type, serial);
+    }
 
     int fake_eis_fd();
 
@@ -99,6 +110,7 @@ private:
     std::uint32_t activation_id_ = 0;
 
     std::vector<XdpInputCapturePointerBarrier*> barriers_;
+    EiClipboard* clipboard_ = nullptr;
 };
 
 
