@@ -168,3 +168,6 @@
 
 /* Define to 1 if libportal has clipboard support (xdp_session_request_clipboard). */
 #cmakedefine HAVE_LIBPORTAL_CLIPBOARD 1
+
+/* Define to 1 if libportal supports InputCapture v2 restore tokens. */
+#cmakedefine HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE 1

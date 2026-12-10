@@ -49,6 +49,10 @@ private:
     gboolean timeout_handler();
     gboolean init_input_capture_session();
     void cb_init_input_capture_session(GObject* object, GAsyncResult *res);
+    void setup_session(XdpInputCaptureSession* session);
+#if HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
+    void cb_session_started(GObject* object, GAsyncResult* res);
+#endif
     void cb_set_pointer_barriers(GObject* object, GAsyncResult *res);
     void cb_session_closed(XdpSession *session);
     void cb_disabled(XdpInputCaptureSession* session, GVariant* option);
