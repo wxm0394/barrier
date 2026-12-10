@@ -169,6 +169,7 @@ public Q_SLOTS:
         void proofreadInfo();
         void windowStateChanged();
         void updateSSLFingerprint();
+        void updateSessionStatus();
 
     private:
         QSettings& m_Settings;
@@ -200,6 +201,7 @@ public Q_SLOTS:
         LogWindow *m_pLogWindow;
 
         bool m_fingerprint_expanded = false;
+        QString m_localFingerprintSha256;
 
 private Q_SLOTS:
     void on_m_pCheckBoxAutoConfig_toggled(bool checked);

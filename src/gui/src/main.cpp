@@ -97,11 +97,13 @@ int main(int argc, char* argv[])
 
 	QApplication::setQuitOnLastWindowClosed(false);
 
+#if !WINAPI_LIBEI
     if (QGuiApplication::platformName() == "wayland") {
         QMessageBox::warning(
         NULL, "Barrier",
         "You are using wayland session, which is currently not fully supported by Barrier.");
     }
+#endif
 
 	QSettings settings;
 	AppConfig appConfig (&settings);

@@ -19,6 +19,9 @@
 #include <iostream>
 
 #include "MainWindow.h"
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QTimer>
 
 #include "AboutDialog.h"
 #include "ServerConfigDialog.h"
@@ -162,6 +165,21 @@ MainWindow::MainWindow(QSettings& settings, AppConfig& appConfig) :
     frame_fingerprint_details->hide();
 
     updateSSLFingerprint();
+    updateSessionStatus();
+
+    connect(toolbutton_copy_fingerprint, &QToolButton::clicked, [this]()
+    {
+        if (m_localFingerprintSha256.isEmpty()) {
+            return;
+        }
+        if (QClipboard* clipboard = QApplication::clipboard()) {
+            clipboard->setText(m_localFingerprintSha256);
+            toolbutton_copy_fingerprint->setText(tr("Copied!"));
+            QTimer::singleShot(1500, this, [this]() {
+                toolbutton_copy_fingerprint->setText(tr("Copy"));
+            });
+        }
+    });
 
     connect(toolbutton_show_fingerprint, &QToolButton::clicked, [this](bool checked)
     {
@@ -333,15 +351,16 @@ void MainWindow::setIcon(qBarrierState state)
 
 void MainWindow::trayActivated(QSystemTrayIcon::ActivationReason reason)
 {
-    if (reason == QSystemTrayIcon::DoubleClick)
+    if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
     {
-        if (isVisible())
+        if (isVisible() && !isMinimized())
         {
             hide();
         }
         else
         {
             showNormal();
+            raise();
             activateWindow();
         }
     }
@@ -628,6 +647,13 @@ bool MainWindow::clientArgs(QStringList& args, QString& app)
     {
         appConfig().persistLogDir();
         args << "--log" << appConfig().logFilenameCmd();
+    }
+
+    if (appConfig().clientConnectTimeout() >= 1) {
+        args << "--connect-timeout" << QString::number(appConfig().clientConnectTimeout());
+    }
+    if (appConfig().clientKeepAliveTimeout() >= 3) {
+        args << "--keepalive-timeout" << QString::number(appConfig().clientKeepAliveTimeout());
     }
 
     // check auto config first, if it is disabled or no server detected,
@@ -1017,6 +1043,8 @@ void MainWindow::updateSSLFingerprint()
     }
 
     toolbutton_show_fingerprint->setEnabled(false);
+    toolbutton_copy_fingerprint->setEnabled(false);
+    m_localFingerprintSha256.clear();
     m_pLabelLocalFingerprint->setText("Disabled");
 
     if (!m_AppConfig->getCryptoEnabled()) {
@@ -1042,7 +1070,9 @@ void MainWindow::updateSSLFingerprint()
         }
 
         if (fingerprint.algorithm == "sha256") {
-            auto fingerprint_str = barrier::format_ssl_fingerprint(fingerprint.data);
+            auto full_fingerprint_str = barrier::format_ssl_fingerprint(fingerprint.data);
+            m_localFingerprintSha256 = QString::fromStdString(full_fingerprint_str);
+            auto fingerprint_str = full_fingerprint_str;
             fingerprint_str.resize(40);
             fingerprint_str += " ...";
 
@@ -1056,6 +1086,34 @@ void MainWindow::updateSSLFingerprint()
     }
 
     toolbutton_show_fingerprint->setEnabled(true);
+    toolbutton_copy_fingerprint->setEnabled(!m_localFingerprintSha256.isEmpty());
+}
+
+void MainWindow::updateSessionStatus()
+{
+    QString backend;
+#if defined(Q_OS_LINUX)
+    const QString platform = QGuiApplication::platformName();
+    if (platform.contains("wayland", Qt::CaseInsensitive) ||
+        qEnvironmentVariable("XDG_SESSION_TYPE").compare("wayland", Qt::CaseInsensitive) == 0) {
+#if WINAPI_LIBEI
+        backend = tr("Wayland (libei)");
+#else
+        backend = tr("Wayland");
+#endif
+    } else {
+        backend = tr("X11");
+    }
+#elif defined(Q_OS_MAC)
+    backend = tr("macOS");
+#elif defined(Q_OS_WIN)
+    backend = tr("Windows");
+#else
+    backend = QGuiApplication::platformName();
+#endif
+
+    const QString tls = m_AppConfig->getCryptoEnabled() ? tr("TLS") : tr("No TLS");
+    m_pLabelSessionBackend->setText(QString("[%1 · %2]").arg(backend, tls));
 }
 
 void MainWindow::on_m_pGroupClient_toggled(bool on)
@@ -1109,6 +1167,7 @@ void MainWindow::on_m_pActionSettings_triggered()
 {
     if (SettingsDialog(this, appConfig()).exec() == QDialog::Accepted)
         updateSSLFingerprint();
+        updateSessionStatus();
 }
 
 void MainWindow::autoAddScreen(const QString name)
