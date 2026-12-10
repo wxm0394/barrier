@@ -161,17 +161,27 @@ void generate_pem_self_signed_cert(const std::string& path)
 {
     auto expiration_days = 365;
 
-    auto* private_key = EVP_PKEY_new();
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    auto* private_key = EVP_RSA_gen(2048);
     if (!private_key) {
-        throw std::runtime_error("Could not allocate private key for certificate");
-    }
-    auto private_key_free = finally([private_key](){ EVP_PKEY_free(private_key); });
-
-    auto* rsa = RSA_generate_key(2048, RSA_F4, nullptr, nullptr);
-    if (!rsa) {
         throw std::runtime_error("Failed to generate RSA key");
     }
-    EVP_PKEY_assign_RSA(private_key, rsa);
+    auto private_key_free = finally([private_key](){ EVP_PKEY_free(private_key); });
+#else
+    EVP_PKEY_CTX* keygen_ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+    if (!keygen_ctx) {
+        throw std::runtime_error("Could not allocate keygen context");
+    }
+    auto ctx_free = finally([keygen_ctx](){ EVP_PKEY_CTX_free(keygen_ctx); });
+
+    EVP_PKEY* private_key = nullptr;
+    if (EVP_PKEY_keygen_init(keygen_ctx) <= 0 ||
+        EVP_PKEY_CTX_set_rsa_keygen_bits(keygen_ctx, 2048) <= 0 ||
+        EVP_PKEY_keygen(keygen_ctx, &private_key) <= 0 || !private_key) {
+        throw std::runtime_error("Failed to generate RSA key");
+    }
+    auto private_key_free = finally([private_key](){ EVP_PKEY_free(private_key); });
+#endif
 
     auto* cert = X509_new();
     if (!cert) {

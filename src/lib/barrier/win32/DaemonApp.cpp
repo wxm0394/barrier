@@ -24,6 +24,7 @@
 #include "barrier/ClientArgs.h"
 #include "ipc/IpcClientProxy.h"
 #include "ipc/IpcMessage.h"
+#include "ipc/IpcCommandValidator.h"
 #include "ipc/IpcLogOutputter.h"
 #include "net/SocketMultiplexer.h"
 #include "arch/XArch.h"
@@ -205,8 +206,14 @@ DaemonApp::mainLoop(bool daemonized)
         String command = ARCH->setting("Command");
         bool elevate = ARCH->setting("Elevate") == "1";
         if (command != "") {
-            LOG((CLOG_INFO "using last known command: %s", command.c_str()));
-            m_watchdog->setCommand(command, elevate);
+            barrier::fs::path exeDir = barrier::fs::u8path(ARCH->getInstalledDirectory());
+            if (barrier::isAllowedDaemonCommand(command, exeDir)) {
+                LOG((CLOG_INFO "using last known command: %s", command.c_str()));
+                m_watchdog->setCommand(command, elevate);
+            } else {
+                LOG((CLOG_ERR "ignoring disallowed stored daemon command: %s", command.c_str()));
+                ARCH->setting("Command", "");
+            }
         }
 
         m_watchdog->startAsync();
@@ -264,6 +271,11 @@ DaemonApp::handleIpcMessage(const Event& e, void*)
             }
 
             if (!command.empty()) {
+                barrier::fs::path exeDir = barrier::fs::u8path(ARCH->getInstalledDirectory());
+                if (!barrier::isAllowedDaemonCommand(command, exeDir)) {
+                    LOG((CLOG_ERR "rejecting unauthorized IPC command: %s", command.c_str()));
+                    break;
+                }
                 LOG((CLOG_DEBUG "new command, elevate=%d command=%s", cm->elevate(), command.c_str()));
 
                 std::vector<String> argsArray;
