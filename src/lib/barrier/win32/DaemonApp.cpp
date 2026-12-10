@@ -53,6 +53,18 @@
 
 using namespace std;
 
+namespace {
+barrier::fs::path getDaemonExecutableDir()
+{
+    wchar_t modulePath[MAX_PATH] = {};
+    DWORD len = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) {
+        return {};
+    }
+    return barrier::fs::path(modulePath).parent_path();
+}
+} // namespace
+
 DaemonApp* DaemonApp::s_instance = NULL;
 
 int
@@ -206,7 +218,7 @@ DaemonApp::mainLoop(bool daemonized)
         String command = ARCH->setting("Command");
         bool elevate = ARCH->setting("Elevate") == "1";
         if (command != "") {
-            barrier::fs::path exeDir = barrier::fs::u8path(ARCH->getInstalledDirectory());
+            barrier::fs::path exeDir = getDaemonExecutableDir();
             if (barrier::isAllowedDaemonCommand(command, exeDir)) {
                 LOG((CLOG_INFO "using last known command: %s", command.c_str()));
                 m_watchdog->setCommand(command, elevate);
@@ -271,7 +283,7 @@ DaemonApp::handleIpcMessage(const Event& e, void*)
             }
 
             if (!command.empty()) {
-                barrier::fs::path exeDir = barrier::fs::u8path(ARCH->getInstalledDirectory());
+                barrier::fs::path exeDir = getDaemonExecutableDir();
                 if (!barrier::isAllowedDaemonCommand(command, exeDir)) {
                     LOG((CLOG_ERR "rejecting unauthorized IPC command: %s", command.c_str()));
                     break;

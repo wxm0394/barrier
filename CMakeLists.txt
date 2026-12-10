@@ -139,7 +139,7 @@ if (UNIX)
     endif()
 
     if (APPLE)
-        set (CMAKE_CXX_FLAGS "--sysroot ${CMAKE_OSX_SYSROOT} ${CMAKE_CXX_FLAGS} -DGTEST_USE_OWN_TR1_TUPLE=1")
+        set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DGTEST_USE_OWN_TR1_TUPLE=1")
 
         find_library (lib_ScreenSaver ScreenSaver)
         find_library (lib_IOKit IOKit)
@@ -339,6 +339,7 @@ endif()
 #
 if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
     find_package (OpenSSL REQUIRED)
+    include_directories (${OPENSSL_INCLUDE_DIR})
     set (OPENSSL_LIBS OpenSSL::SSL OpenSSL::Crypto)
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
     find_program(APT_PROGRAM "apt")
@@ -374,6 +375,16 @@ elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
             ${OPENSSL_ROOT}/lib/libssl.a
             ${OPENSSL_ROOT}/lib/libcrypto.a
         )
+    elseif (IS_DIRECTORY /opt/homebrew/opt/openssl@3 AND BREW_PROGRAM)
+        # brew (Apple Silicon OpenSSL 3)
+        set (OPENSSL_ROOT /opt/homebrew/opt/openssl@3)
+
+        include_directories (BEFORE SYSTEM ${OPENSSL_ROOT}/include)
+
+        set (OPENSSL_LIBS
+            ${OPENSSL_ROOT}/lib/libssl.a
+            ${OPENSSL_ROOT}/lib/libcrypto.a
+        )
     elseif (IS_DIRECTORY /opt/homebrew/opt/openssl AND BREW_PROGRAM)
         # brew
         set (OPENSSL_ROOT /opt/homebrew/opt/openssl)
@@ -384,6 +395,9 @@ elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
             ${OPENSSL_ROOT}/lib/libssl.a
             ${OPENSSL_ROOT}/lib/libcrypto.a
         )
+    else()
+        find_package (OpenSSL REQUIRED)
+        set (OPENSSL_LIBS OpenSSL::SSL OpenSSL::Crypto)
     endif()
 
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
