@@ -16,6 +16,7 @@
 */
 
 #include "TestUtils.h"
+#include <cstdint>
 #include <random>
 
 namespace barrier {

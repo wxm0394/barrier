@@ -22,6 +22,7 @@ jobs:
             libssl-dev libcurl4-openssl-dev \
             libavahi-compat-libdnssd-dev \
             libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
+            libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev \
             libgtest-dev libgmock-dev
 
       - name: Configure
@@ -30,6 +31,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DBARRIER_USE_EXTERNAL_GTEST=ON \
             -DBARRIER_BUILD_GUI=ON \
+            -DBARRIER_BUILD_LIBEI=ON \
             -DBARRIER_BUILD_TESTS=ON
 
       - name: Build
