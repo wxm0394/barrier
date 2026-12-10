@@ -20,6 +20,7 @@
 #include "platform/EiEventQueueBuffer.h"
 #include "platform/PortalRemoteDesktop.h"
 #include "platform/PortalInputCapture.h"
+#include "platform/EiClipboard.h"
 #include "platform/EiKeyState.h"
 #include "barrier/Clipboard.h"
 #include "barrier/KeyMap.h"
@@ -67,11 +68,13 @@ EiScreen::EiScreen(bool is_primary, IEventQueue* events, bool use_portal) :
             throw std::invalid_argument("Missing libportal InputCapture portal support");
 #endif
         } else {
+            clipboard_ = new EiClipboard(kClipboardClipboard);
             events_->adoptHandler(events_->forEiScreen().sessionClosed(), getEventTarget(),
                                   new TMethodEventJob<EiScreen>(this, &EiScreen::handle_portal_session_closed));
             portal_remote_desktop_ = new PortalRemoteDesktop(this, events_);
         }
     } else {
+        clipboard_ = new EiClipboard(kClipboardClipboard);
         // Note: socket backend does not support reconnections
         auto rc = ei_setup_backend_socket(ei_, nullptr);
         if (rc != 0) {
@@ -94,6 +97,7 @@ EiScreen::~EiScreen()
 #if HAVE_LIBPORTAL_INPUTCAPTURE
     delete portal_input_capture_;
 #endif
+    delete clipboard_;
 }
 
 void EiScreen::handle_ei_log_event(ei* ei,
@@ -171,7 +175,22 @@ void* EiScreen::getEventTarget() const
 
 bool EiScreen::getClipboard(ClipboardID id, IClipboard* clipboard) const
 {
-    return false;
+    if (!clipboard) {
+        return false;
+    }
+#if HAVE_LIBPORTAL_INPUTCAPTURE
+    if (portal_input_capture_) {
+        EiClipboard* source = portal_input_capture_->get_clipboard(id);
+        if (!source) {
+            return false;
+        }
+        return IClipboard::copy(clipboard, source);
+    }
+#endif
+    if (!clipboard_ || id != kClipboardClipboard) {
+        return false;
+    }
+    return IClipboard::copy(clipboard, clipboard_);
 }
 
 void EiScreen::getShape(int32_t& x, int32_t& y, int32_t& w, int32_t& h) const
@@ -375,7 +394,41 @@ bool EiScreen::leave()
 
 bool EiScreen::setClipboard(ClipboardID id, const IClipboard* clipboard)
 {
-    return false;
+    if (!clipboard) {
+        return false;
+    }
+#if HAVE_LIBPORTAL_INPUTCAPTURE
+    if (portal_input_capture_) {
+        EiClipboard* target = portal_input_capture_->get_clipboard(id);
+        if (!target) {
+            return false;
+        }
+        const bool ok = IClipboard::copy(target, clipboard);
+        if (ok) {
+            portal_input_capture_->claim_clipboard();
+        }
+        return ok;
+    }
+#endif
+    if (!clipboard_ || id != kClipboardClipboard) {
+        return false;
+    }
+    const bool ok = IClipboard::copy(clipboard_, clipboard);
+    if (ok && portal_remote_desktop_) {
+        portal_remote_desktop_->claim_clipboard();
+    }
+    return ok;
+}
+
+void EiScreen::send_clipboard_event(Event::Type type, ClipboardID id)
+{
+    auto* info = static_cast<ClipboardInfo*>(std::malloc(sizeof(ClipboardInfo)));
+    if (!info) {
+        return;
+    }
+    info->m_id = id;
+    info->m_sequenceNumber = sequence_number_;
+    send_event(type, info);
 }
 
 void EiScreen::checkClipboards()
@@ -412,7 +465,7 @@ void EiScreen::setOptions(const OptionsList& options)
 
 void EiScreen::setSequenceNumber(uint32_t seqNum)
 {
-    // FIXME: what is this used for?
+    sequence_number_ = seqNum;
 }
 
 bool EiScreen::isPrimary() const

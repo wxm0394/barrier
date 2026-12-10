@@ -36,6 +36,8 @@ public:
     PortalRemoteDesktop(EiScreen *screen, IEventQueue *events);
     ~PortalRemoteDesktop();
 
+    void claim_clipboard() const;
+
 private:
     void glib_thread();
     gboolean timeout_handler();
@@ -43,12 +45,24 @@ private:
     void cb_init_remote_desktop_session(GObject* object, GAsyncResult* res);
     void cb_session_started(GObject* object, GAsyncResult* res);
     void cb_session_closed(XdpSession* session);
+    void cb_selection_transfer(XdpSession* session, const char* mime_type, std::uint32_t serial) const;
+    void cb_selection_owner_changed(XdpSession* session, char** mime_types, gboolean is_owner) const;
     void reconnect(unsigned int timeout=1000);
 
     /// g_signal_connect callback wrapper
     static void cb_session_closed_cb(XdpSession* session, gpointer data)
     {
         reinterpret_cast<PortalRemoteDesktop*>(data)->cb_session_closed(session);
+    }
+    static void cb_selection_transfer_cb(XdpSession* session, const char* mime_type,
+                                         guint serial, gpointer data)
+    {
+        reinterpret_cast<PortalRemoteDesktop*>(data)->cb_selection_transfer(session, mime_type, serial);
+    }
+    static void cb_selection_owner_changed_cb(XdpSession* session, char** mime_types,
+                                              gboolean is_owner, gpointer data)
+    {
+        reinterpret_cast<PortalRemoteDesktop*>(data)->cb_selection_owner_changed(session, mime_types, is_owner);
     }
 
     int fake_eis_fd();
@@ -65,6 +79,8 @@ private:
     char *session_restore_token_ = nullptr;
 
     guint session_signal_id_ = 0;
+    gulong selection_transfer_signal_id_ = 0;
+    gulong selection_owner_changed_signal_id_ = 0;
     guint session_iteration_ = 0; /// The number of successful sessions we've had already
 };
 

@@ -16,6 +16,9 @@
 
 #include "base/Log.h"
 #include "platform/PortalRemoteDesktop.h"
+#if HAVE_LIBPORTAL_CLIPBOARD
+#include "platform/PortalClipboard.h"
+#endif
 
 #include <sys/un.h> // for EIS fd hack, remove
 #include <sys/socket.h> // for EIS fd hack, remove
@@ -48,7 +51,11 @@ PortalRemoteDesktop::~PortalRemoteDesktop()
         glib_main_loop_ = nullptr;
     }
 
-    if (session_signal_id_)
+    if (selection_transfer_signal_id_ && session_)
+        g_signal_handler_disconnect(session_, selection_transfer_signal_id_);
+    if (selection_owner_changed_signal_id_ && session_)
+        g_signal_handler_disconnect(session_, selection_owner_changed_signal_id_);
+    if (session_signal_id_ && session_)
         g_signal_handler_disconnect(session_, session_signal_id_);
     if (session_ != nullptr)
         g_object_unref(session_);
@@ -78,8 +85,18 @@ void PortalRemoteDesktop::reconnect(unsigned int timeout)
 void PortalRemoteDesktop::cb_session_closed(XdpSession* session)
 {
     LOG((CLOG_ERR "Our RemoteDesktop session was closed, re-connecting."));
-    g_signal_handler_disconnect(session, session_signal_id_);
-    session_signal_id_ = 0;
+    if (selection_transfer_signal_id_) {
+        g_signal_handler_disconnect(session, selection_transfer_signal_id_);
+        selection_transfer_signal_id_ = 0;
+    }
+    if (selection_owner_changed_signal_id_) {
+        g_signal_handler_disconnect(session, selection_owner_changed_signal_id_);
+        selection_owner_changed_signal_id_ = 0;
+    }
+    if (session_signal_id_) {
+        g_signal_handler_disconnect(session, session_signal_id_);
+        session_signal_id_ = 0;
+    }
     events_->addEvent(Event(events_->forEiScreen().sessionClosed(), screen_->getEventTarget()));
 
     // gcc warning "Suspicious usage of 'sizeof(A*)'" can be ignored
@@ -146,6 +163,16 @@ void PortalRemoteDesktop::cb_init_remote_desktop_session(GObject* object, GAsync
                                          G_CALLBACK(cb_session_closed_cb),
                                          this);
 
+#if HAVE_LIBPORTAL_CLIPBOARD
+    xdp_session_request_clipboard(session);
+    selection_transfer_signal_id_ = g_signal_connect(G_OBJECT(session), "selection-transfer",
+                                                     G_CALLBACK(cb_selection_transfer_cb),
+                                                     this);
+    selection_owner_changed_signal_id_ = g_signal_connect(G_OBJECT(session), "selection-owner-changed",
+                                                          G_CALLBACK(cb_selection_owner_changed_cb),
+                                                          this);
+#endif
+
     LOG((CLOG_DEBUG "Session ready, starting"));
     xdp_session_start(session,
                       nullptr, // parent
@@ -194,6 +221,52 @@ gboolean PortalRemoteDesktop::init_remote_desktop_session()
                 this);
 
     return false; // don't reschedule
+}
+
+void PortalRemoteDesktop::claim_clipboard() const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (!session_) {
+        LOG((CLOG_DEBUG "portal remote desktop clipboard claim deferred, no session yet"));
+        return;
+    }
+    if (!xdp_session_is_clipboard_enabled(session_)) {
+        LOG((CLOG_DEBUG "portal remote desktop clipboard not enabled on session, cannot claim"));
+        return;
+    }
+    PortalClipboard::claimOwnership(screen_->get_clipboard_cache(), session_);
+#endif
+}
+
+void PortalRemoteDesktop::cb_selection_transfer(XdpSession* session, const char* mime_type,
+                                                std::uint32_t serial) const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    PortalClipboard::serveSelectionTransfer(screen_->get_clipboard_cache(), session, mime_type, serial);
+#else
+    (void)session;
+    (void)mime_type;
+    (void)serial;
+#endif
+}
+
+void PortalRemoteDesktop::cb_selection_owner_changed(XdpSession* session, char** mime_types,
+                                                     gboolean is_owner) const
+{
+#if HAVE_LIBPORTAL_CLIPBOARD
+    if (is_owner) {
+        LOG((CLOG_DEBUG "portal remote desktop selection owner changed, we own it, ignoring"));
+        return;
+    }
+    const std::size_t max_bytes = screen_->maximum_clipboard_size_kb() * 1024;
+    if (PortalClipboard::readSelectionIntoCache(screen_->get_clipboard_cache(), session, mime_types, max_bytes)) {
+        screen_->send_clipboard_event(events_->forClipboard().clipboardGrabbed(), kClipboardClipboard);
+    }
+#else
+    (void)session;
+    (void)mime_types;
+    (void)is_owner;
+#endif
 }
 
 void PortalRemoteDesktop::glib_thread()
