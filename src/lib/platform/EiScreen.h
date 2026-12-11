@@ -114,6 +114,7 @@ private:
     void send_wheel_events(ei_device *device, const int threshold, double dx, double dy, bool is_discrete);
     void on_pointer_scroll_event(ei_event* event);
     void on_pointer_scroll_discrete_event(ei_event* event);
+    void on_pointer_scroll_stop_event(ei_event* event, bool is_cancel);
     void on_motion_event(ei_event *event);
     void on_abs_motion_event(ei_event *event);
     bool on_hotkey(KeyID key, bool is_press, KeyModifierMask mask);

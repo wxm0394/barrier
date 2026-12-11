@@ -447,6 +447,14 @@ void MainWindow::checkConnected(const QString& line)
             appConfig().saveSettings();
         }
     }
+    else if (line.contains("disconnected from server") ||
+             line.contains("failed to connect to server") ||
+             line.contains("server is dead"))
+    {
+        if (m_ExpectedRunningState == kStarted) {
+            setBarrierState(barrierConnecting);
+        }
+    }
 }
 
 void MainWindow::checkFingerprint(const QString& line)
@@ -617,8 +625,10 @@ void MainWindow::startBarrier()
         barrierProcess()->start(app, args);
         if (!barrierProcess()->waitForStarted())
         {
-            show();
-            QMessageBox::warning(this, tr("Program can not be started"), QString(tr("The executable<br><br>%1<br><br>could not be successfully started, although it does exist. Please check if you have sufficient permissions to run this program.").arg(app)));
+            appendLogError(QString("failed to start executable: %1").arg(app));
+            if (isVisible()) {
+                QMessageBox::warning(this, tr("Program can not be started"), QString(tr("The executable<br><br>%1<br><br>could not be successfully started, although it does exist. Please check if you have sufficient permissions to run this program.").arg(app)));
+            }
             return;
         }
     }
