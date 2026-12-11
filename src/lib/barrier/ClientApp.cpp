@@ -67,8 +67,42 @@ ClientApp::ClientApp(IEventQueue* events, CreateTaskBarReceiverFunc createTaskBa
     m_client(NULL),
     m_clientScreen(NULL),
     m_serverAddress(NULL),
+    m_serverAddressIndex(0),
     m_retryTime(0.0)
 {
+}
+
+std::vector<NetworkAddress>
+ClientApp::parseServerAddresses(const String& addressList, int defaultPort)
+{
+    std::vector<NetworkAddress> addresses;
+    std::size_t start = 0;
+    while (start <= addressList.size()) {
+        std::size_t end = addressList.find_first_of(",;", start);
+        if (end == String::npos) {
+            end = addressList.size();
+        }
+        String token = addressList.substr(start, end - start);
+        const std::size_t first = token.find_first_not_of(" 	
+");
+        if (first != String::npos) {
+            const std::size_t last = token.find_last_not_of(" 	
+");
+            token = token.substr(first, last - first + 1);
+            if (!token.empty()) {
+                addresses.emplace_back(token, defaultPort);
+            }
+        }
+        if (end == addressList.size()) {
+            break;
+        }
+        start = end + 1;
+    }
+
+    if (addresses.empty()) {
+        addresses.emplace_back(addressList, defaultPort);
+    }
+    return addresses;
 }
 
 ClientApp::~ClientApp()
@@ -85,22 +119,47 @@ ClientApp::parseArgs(int argc, const char* const* argv)
         m_bye(kExitArgs);
     }
     else {
-        // save server address
+        // save server address(es)
         if (!args().m_barrierAddress.empty()) {
             try {
-                *m_serverAddress = NetworkAddress(args().m_barrierAddress, kDefaultPort);
-                m_serverAddress->resolve();
+                m_serverAddresses = parseServerAddresses(args().m_barrierAddress, kDefaultPort);
+                m_serverAddressIndex = 0;
             }
             catch (XSocketAddress& e) {
-                // allow an address that we can't look up if we're restartable.
-                // we'll try to resolve the address each time we connect to the
-                // server.  a bad port will never get better.  patch by Brent
-                // Priddy.
-                if (!args().m_restartable || e.getError() == XSocketAddress::kBadPort) {
-                    LOG((CLOG_PRINT "%s: %s" BYE,
-                        args().m_exename.c_str(), e.what(), args().m_exename.c_str()));
-                    m_bye(kExitFailed);
+                LOG((CLOG_PRINT "%s: %s" BYE,
+                    args().m_exename.c_str(), e.what(), args().m_exename.c_str()));
+                m_bye(kExitFailed);
+                return;
+            }
+
+            bool anyResolved = false;
+            String lastResolveError;
+            for (auto& addr : m_serverAddresses) {
+                try {
+                    addr.resolve();
+                    anyResolved = true;
                 }
+                catch (XSocketAddress& e) {
+                    if (e.getError() == XSocketAddress::kBadPort) {
+                        LOG((CLOG_PRINT "%s: %s" BYE,
+                            args().m_exename.c_str(), e.what(), args().m_exename.c_str()));
+                        m_bye(kExitFailed);
+                        return;
+                    }
+                    lastResolveError = e.what();
+                }
+            }
+
+            if (!anyResolved && !args().m_restartable) {
+                LOG((CLOG_PRINT "%s: %s" BYE,
+                    args().m_exename.c_str(), lastResolveError.c_str(), args().m_exename.c_str()));
+                m_bye(kExitFailed);
+                return;
+            }
+
+            *m_serverAddress = m_serverAddresses[m_serverAddressIndex];
+            if (m_serverAddresses.size() > 1) {
+                LOG((CLOG_NOTE "configured %zu fallback server addresses", m_serverAddresses.size()));
             }
         }
     }
@@ -138,7 +197,8 @@ ClientApp::help()
            << "\n"
            << "Default options are marked with a *\n"
            << "\n"
-           << "The server address is of the form: [<hostname>][:<port>]. The hostname\n"
+           << "The server address is of the form: [<hostname>][:<port>]. Multiple\n"
+           << "fallback addresses can be separated by commas or semicolons. The hostname\n"
            << "must be the address or hostname of the server. Placing brackets around\n"
            << "an IPv6 address is required when also specifying a port number and \n"
            << "optional otherwise. The default port number is " << kDefaultPort << ".\n";
@@ -302,6 +362,31 @@ ClientApp::handleClientConnected(const Event&, void*)
 }
 
 
+double
+ClientApp::advanceServerAddressAndGetRetryDelay()
+{
+    if (m_serverAddresses.size() > 1) {
+        m_serverAddressIndex = (m_serverAddressIndex + 1) % m_serverAddresses.size();
+        *m_serverAddress = m_serverAddresses[m_serverAddressIndex];
+        if (m_client != NULL) {
+            m_client->setServerAddress(*m_serverAddress);
+        }
+        LOG((CLOG_NOTE "switching to next server address (%zu/%zu): %s:%d",
+            m_serverAddressIndex + 1,
+            m_serverAddresses.size(),
+            m_serverAddress->getHostname().c_str(),
+            m_serverAddress->getPort()));
+
+        // Fail over quickly across candidate addresses within the same cycle,
+        // then apply exponential backoff once all candidates have been tried.
+        if (m_serverAddressIndex != 0) {
+            return 0.5;
+        }
+    }
+    return nextRestartTimeout();
+}
+
+
 void
 ClientApp::handleClientFailed(const Event& e, void*)
 {
@@ -316,7 +401,7 @@ ClientApp::handleClientFailed(const Event& e, void*)
     else {
         LOG((CLOG_WARN "failed to connect to server: %s", info->m_what.c_str()));
         if (!m_suspended) {
-            scheduleClientRestart(nextRestartTimeout());
+            scheduleClientRestart(advanceServerAddressAndGetRetryDelay());
         }
     }
     delete info;
@@ -331,7 +416,7 @@ ClientApp::handleClientDisconnected(const Event&, void*)
         m_events->addEvent(Event(Event::kQuit));
     }
     else if (!m_suspended) {
-        scheduleClientRestart(nextRestartTimeout());
+        scheduleClientRestart(advanceServerAddressAndGetRetryDelay());
     }
     updateStatus();
 }

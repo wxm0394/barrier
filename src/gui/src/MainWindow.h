@@ -132,6 +132,7 @@ public Q_SLOTS:
         void logError();
         void bonjourInstallFinished();
         void showLogWindow();
+        void toggleLockCursor(bool locked);
 
     protected:
         QSettings& settings() { return m_Settings; }

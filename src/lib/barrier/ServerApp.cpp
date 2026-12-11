@@ -66,6 +66,7 @@
 #include <stdio.h>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 //
 // ServerApp
@@ -801,6 +802,15 @@ ServerApp::mainLoop()
         m_events->getSystemTarget(),
         new TMethodEventJob<ServerApp>(this, &ServerApp::resetServer));
 
+    // handle cursor lock control commands posted from GUI stdin channel
+    m_events->adoptHandler(m_events->forServer().lockCursorToScreen(),
+        m_events->getSystemTarget(),
+        new TMethodEventJob<ServerApp>(this, &ServerApp::handleLockCursorControl));
+
+    if (args().m_enableStdinControl) {
+        startStdinControlThread();
+    }
+
     // run event loop.  if startServer() failed we're supposed to retry
     // later.  the timer installed by startServer() will take care of
     // that.
@@ -824,6 +834,8 @@ ServerApp::mainLoop()
 
     // close down
     LOG((CLOG_DEBUG1 "stopping server"));
+    m_events->removeHandler(m_events->forServer().lockCursorToScreen(),
+        m_events->getSystemTarget());
     m_events->removeHandler(m_events->forServerApp().forceReconnect(),
         m_events->getSystemTarget());
     m_events->removeHandler(m_events->forServerApp().reloadConfig(),
@@ -845,6 +857,53 @@ void ServerApp::resetServer(const Event&, void*)
     stopServer();
     cleanupServer();
     startServer();
+}
+
+void ServerApp::handleLockCursorControl(const Event& event, void*)
+{
+    if (m_server == NULL) {
+        return;
+    }
+    auto* info = static_cast<Server::LockCursorToScreenInfo*>(event.getData());
+    if (info == NULL) {
+        return;
+    }
+    m_events->addEvent(Event(
+        m_events->forServer().lockCursorToScreen(),
+        m_server->getEventTarget(),
+        Server::LockCursorToScreenInfo::alloc(info->m_state)));
+}
+
+void ServerApp::startStdinControlThread()
+{
+    IEventQueue* events = m_events;
+    std::thread([events]() {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            while (!line.empty() && (line.back() == '' || line.back() == '
+' || line.back() == ' ' || line.back() == '	')) {
+                line.pop_back();
+            }
+            if (line == "lock_cursor on") {
+                events->addEvent(Event(
+                    events->forServer().lockCursorToScreen(),
+                    events->getSystemTarget(),
+                    Server::LockCursorToScreenInfo::alloc(Server::LockCursorToScreenInfo::kOn)));
+            }
+            else if (line == "lock_cursor off") {
+                events->addEvent(Event(
+                    events->forServer().lockCursorToScreen(),
+                    events->getSystemTarget(),
+                    Server::LockCursorToScreenInfo::alloc(Server::LockCursorToScreenInfo::kOff)));
+            }
+            else if (line == "lock_cursor toggle") {
+                events->addEvent(Event(
+                    events->forServer().lockCursorToScreen(),
+                    events->getSystemTarget(),
+                    Server::LockCursorToScreenInfo::alloc(Server::LockCursorToScreenInfo::kToggle)));
+            }
+        }
+    }).detach();
 }
 
 int

@@ -20,6 +20,7 @@
 
 #include "MainWindow.h"
 #include <QClipboard>
+#include <QSignalBlocker>
 #include <QGuiApplication>
 #include <QTimer>
 
@@ -258,6 +259,8 @@ void MainWindow::createTrayIcon()
 
     m_pTrayIconMenu->addAction(m_pActionStartBarrier);
     m_pTrayIconMenu->addAction(m_pActionStopBarrier);
+    m_pTrayIconMenu->addAction(m_pActionReloadBarrier);
+    m_pTrayIconMenu->addAction(m_pActionLockCursor);
     m_pTrayIconMenu->addAction(m_pActionShowLog);
     m_pTrayIconMenu->addSeparator();
 
@@ -325,6 +328,8 @@ void MainWindow::initConnections()
     connect(m_pActionRestore, SIGNAL(triggered()), this, SLOT(showNormal()));
     connect(m_pActionStartBarrier, SIGNAL(triggered()), this, SLOT(startBarrier()));
     connect(m_pActionStopBarrier, SIGNAL(triggered()), this, SLOT(stopBarrier()));
+    connect(m_pActionReloadBarrier, &QAction::triggered, this, &MainWindow::restartBarrier);
+    connect(m_pActionLockCursor, &QAction::triggered, this, &MainWindow::toggleLockCursor);
     connect(m_pActionShowLog, SIGNAL(triggered()), this, SLOT(showLogWindow()));
     connect(m_pActionQuit, SIGNAL(triggered()), qApp, SLOT(quit()));
 }
@@ -425,6 +430,15 @@ void MainWindow::updateFromLogLine(const QString &line)
     // TODO: this code makes Andrew cry
     checkConnected(line);
     checkFingerprint(line);
+
+    if (line.contains("cursor locked to current screen")) {
+        QSignalBlocker blocker(m_pActionLockCursor);
+        m_pActionLockCursor->setChecked(true);
+    }
+    else if (line.contains("cursor unlocked from current screen")) {
+        QSignalBlocker blocker(m_pActionLockCursor);
+        m_pActionLockCursor->setChecked(false);
+    }
 }
 
 void MainWindow::checkConnected(const QString& line)
@@ -687,7 +701,40 @@ bool MainWindow::clientArgs(QStringList& args, QString& app)
         return false;
     }
 
-    args << "[" + m_pLineEditHostname->text() + "]:" + QString::number(appConfig().port());
+    const QString rawInput = m_pLineEditHostname->text();
+    const QString defaultPort = QString::number(appConfig().port());
+    const QStringList rawEntries = rawInput.split(QRegularExpression("[,;]"), Qt::SkipEmptyParts);
+    QStringList formattedAddresses;
+    for (const QString& rawEntry : rawEntries) {
+        const QString entry = rawEntry.trimmed();
+        if (entry.isEmpty()) {
+            continue;
+        }
+        if (entry.startsWith('[')) {
+            if (entry.contains("]:")) {
+                formattedAddresses << entry;
+            }
+            else {
+                formattedAddresses << (entry + ":" + defaultPort);
+            }
+        }
+        else if (entry.count(':') == 1) {
+            formattedAddresses << entry;
+        }
+        else {
+            formattedAddresses << ("[" + entry + "]:" + defaultPort);
+        }
+    }
+
+    if (formattedAddresses.isEmpty()) {
+        if (!m_SuppressEmptyServerWarning) {
+            QMessageBox::warning(this, tr("Hostname is empty"),
+                                 tr("Please fill in a hostname for the barrier client to connect to."));
+        }
+        return false;
+    }
+
+    args << formattedAddresses.join(",");
 
     return true;
 }
@@ -772,6 +819,10 @@ bool MainWindow::serverArgs(QStringList& args, QString& app)
         args << "--disable-client-cert-checking";
     }
 
+    if (appConfig().processMode() == Desktop) {
+        args << "--enable-stdin-control";
+    }
+
     QString configFilename = this->configFilename();
 #if defined(Q_OS_WIN)
     // wrap in quotes in case username contains spaces.
@@ -822,6 +873,7 @@ void MainWindow::stopDesktop()
     if (!barrierProcess()) {
         return;
     }
+    barrierProcess()->closeWriteChannel();
 
     appendLogInfo("stopping barrier desktop process");
 
@@ -865,6 +917,7 @@ void MainWindow::setBarrierState(qBarrierState state)
         connect (m_pButtonToggleStart, SIGNAL(clicked()), m_pActionStopBarrier, SLOT(trigger()));
         m_pButtonToggleStart->setText(tr("&Stop"));
         m_pButtonReload->setEnabled(true);
+        m_pActionReloadBarrier->setEnabled(true);
     }
     else if (state == barrierDisconnected)
     {
@@ -872,6 +925,7 @@ void MainWindow::setBarrierState(qBarrierState state)
         connect (m_pButtonToggleStart, SIGNAL(clicked()), m_pActionStartBarrier, SLOT(trigger()));
         m_pButtonToggleStart->setText(tr("&Start"));
         m_pButtonReload->setEnabled(false);
+        m_pActionReloadBarrier->setEnabled(false);
     }
 
     bool connected = false;
@@ -881,6 +935,15 @@ void MainWindow::setBarrierState(qBarrierState state)
 
     m_pActionStartBarrier->setEnabled(!connected);
     m_pActionStopBarrier->setEnabled(connected);
+
+    const bool canLockCursor = connected
+        && barrier_type() == BarrierType::Server
+        && appConfig().processMode() == Desktop;
+    m_pActionLockCursor->setEnabled(canLockCursor);
+    if (!canLockCursor) {
+        QSignalBlocker blocker(m_pActionLockCursor);
+        m_pActionLockCursor->setChecked(false);
+    }
 
     switch (state)
     {
@@ -1227,6 +1290,22 @@ void MainWindow::on_m_pButtonConfigureServer_clicked()
 void MainWindow::on_m_pButtonReload_clicked()
 {
     restartBarrier();
+}
+
+void MainWindow::toggleLockCursor(bool locked)
+{
+    if (!barrierProcess() || barrierProcess()->state() != QProcess::Running
+        || barrier_type() != BarrierType::Server)
+    {
+        QSignalBlocker blocker(m_pActionLockCursor);
+        m_pActionLockCursor->setChecked(false);
+        return;
+    }
+
+    const QByteArray command = locked ? "lock_cursor on
+" : "lock_cursor off
+";
+    barrierProcess()->write(command);
 }
 
 #if defined(Q_OS_WIN)

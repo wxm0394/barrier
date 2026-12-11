@@ -216,6 +216,12 @@ Client::getServerAddress() const
     return m_serverAddress;
 }
 
+void
+Client::setServerAddress(const NetworkAddress& address)
+{
+    m_serverAddress = address;
+}
+
 void*
 Client::getEventTarget() const
 {
