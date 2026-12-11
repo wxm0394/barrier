@@ -585,9 +585,11 @@ ButtonID EiScreen::map_button_from_evdev(ei_event* event) const
             return kButtonRight;
         case 0x112:
             return kButtonMiddle;
-        case 0x113:
+        case 0x113: // BTN_SIDE
+        case 0x116: // BTN_BACK
             return kButtonExtra0;
-        case 0x114:
+        case 0x114: // BTN_EXTRA
+        case 0x115: // BTN_FORWARD
             return kButtonExtra1;
         default:
             return kButtonNone;
@@ -720,11 +722,33 @@ void EiScreen::on_pointer_scroll_discrete_event(ei_event* event)
 
     LOG((CLOG_DEBUG1 "event: Scroll discrete (%d, %d)", dx, dy));
 
+    if (dx == 0 && dy == 0) {
+        return;
+    }
+
     // libEI and InputLeap seem to use opposite directions, so we have
     // to send the opposite of the value reported by EI if we want to
     // remain compatible with other platforms (including X11).
     send_event(events_->forIPrimaryScreen().wheel(),
                WheelInfo::alloc(-dx, -dy));
+}
+
+void EiScreen::on_pointer_scroll_stop_event(ei_event* event, bool is_cancel)
+{
+    struct ei_device* device = ei_event_get_device(event);
+    if (!device) {
+        return;
+    }
+    auto* remainder = static_cast<struct ScrollRemainder*>(ei_device_get_user_data(device));
+    if (!remainder) {
+        return;
+    }
+    if (is_cancel || ei_event_scroll_get_stop_x(event)) {
+        remainder->x = 0.0;
+    }
+    if (is_cancel || ei_event_scroll_get_stop_y(event)) {
+        remainder->y = 0.0;
+    }
 }
 
 void EiScreen::on_motion_event(ei_event* event)
@@ -900,7 +924,10 @@ void EiScreen::handleSystemEvent(const Event& sysevent, void*)
                 on_pointer_scroll_discrete_event(event);
                 break;
             case EI_EVENT_SCROLL_STOP:
+                on_pointer_scroll_stop_event(event, false);
+                break;
             case EI_EVENT_SCROLL_CANCEL:
+                on_pointer_scroll_stop_event(event, true);
                 break;
         }
         ei_event_unref(event);
