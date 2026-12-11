@@ -1302,9 +1302,7 @@ void MainWindow::toggleLockCursor(bool locked)
         return;
     }
 
-    const QByteArray command = locked ? "lock_cursor on
-" : "lock_cursor off
-";
+    const QByteArray command = locked ? "lock_cursor on\n" : "lock_cursor off\n";
     barrierProcess()->write(command);
 }
 

@@ -880,7 +880,8 @@ void ServerApp::startStdinControlThread()
     std::thread([events]() {
         std::string line;
         while (std::getline(std::cin, line)) {
-            while (!line.empty() && (line.back() == '' || line.back() == '
+            while (!line.empty() && (line.back() == '
+' || line.back() == '
 ' || line.back() == ' ' || line.back() == '	')) {
                 line.pop_back();
             }
