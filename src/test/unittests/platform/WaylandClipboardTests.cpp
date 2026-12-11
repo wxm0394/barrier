@@ -130,3 +130,42 @@ TEST(PortalClipboardTests, dib_bmp_roundtrip_and_validation)
     std::string badBmp(32, 'X');
     EXPECT_EQ("", PortalClipboard::bmpToDib(badBmp));
 }
+
+#if HAVE_LIBPNG
+TEST(PortalClipboardTests, pick_prefers_png_over_bmp)
+{
+    const char* available[] = {"text/plain", "image/bmp", "image/png", nullptr};
+    const auto* picked = PortalClipboard::pickSupportedMime(available);
+    ASSERT_NE(nullptr, picked);
+    EXPECT_STREQ("image/png", picked->mime);
+    EXPECT_EQ(IClipboard::kBitmap, picked->format);
+}
+
+TEST(PortalClipboardTests, dib_png_roundtrip_32bit_preserves_pixels)
+{
+    std::string dib(40 + 2 * 2 * 4, '\0');
+    dib[0] = 40;
+    dib[4] = 2;
+    dib[8] = 2;
+    dib[12] = 1;
+    dib[14] = 32;
+    dib[40] = 0x10; dib[41] = 0x20; dib[42] = 0x30; dib[43] = static_cast<char>(0xFF);
+    dib[44] = 0x40; dib[45] = 0x50; dib[46] = 0x60; dib[47] = static_cast<char>(0x80);
+    dib[48] = static_cast<char>(0xAA); dib[49] = static_cast<char>(0xBB);
+    dib[50] = static_cast<char>(0xCC); dib[51] = static_cast<char>(0xFF);
+    dib[52] = 0x01; dib[53] = 0x02; dib[54] = 0x03; dib[55] = 0x04;
+
+    const std::string png = PortalClipboard::encodeForMime("image/png", IClipboard::kBitmap, dib);
+    ASSERT_GT(png.size(), 8u);
+    EXPECT_EQ(static_cast<unsigned char>(png[0]), 0x89u);
+    EXPECT_EQ(png[1], 'P');
+    EXPECT_EQ(png[2], 'N');
+    EXPECT_EQ(png[3], 'G');
+
+    const std::string decoded = PortalClipboard::decodeForMime("image/png", IClipboard::kBitmap, png);
+    ASSERT_EQ(dib.size(), decoded.size());
+    EXPECT_EQ(dib.substr(40), decoded.substr(40));
+
+    EXPECT_EQ("", PortalClipboard::pngToDib("not a png"));
+}
+#endif

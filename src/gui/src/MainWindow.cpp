@@ -20,7 +20,11 @@
 
 #include "MainWindow.h"
 #include <QClipboard>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPixmap>
 #include <QSignalBlocker>
+#include <QStyleHints>
 #include <QGuiApplication>
 #include <QTimer>
 
@@ -79,18 +83,44 @@ static const QString barrierConfigSaveFilter(barrierConfigFilter);
 
 static const char* barrierIconFiles[] =
 {
-#if defined(Q_OS_MAC)
     ":/res/icons/32x32/barrier-disconnected-mask.png",
     ":/res/icons/32x32/barrier-disconnected-mask.png",
     ":/res/icons/32x32/barrier-connected-mask.png",
     ":/res/icons/32x32/barrier-transfering-mask.png"
-#else
-    ":/res/icons/16x16/barrier-disconnected.png",
-    ":/res/icons/16x16/barrier-disconnected.png",
-    ":/res/icons/16x16/barrier-connected.png",
-    ":/res/icons/16x16/barrier-transfering.png"
-#endif
 };
+
+#if !defined(Q_OS_MAC)
+static bool isDarkDesktopTheme()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme == Qt::ColorScheme::Dark) {
+        return true;
+    }
+    if (scheme == Qt::ColorScheme::Light) {
+        return false;
+    }
+#endif
+    return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+}
+
+static QIcon renderAdaptiveTrayIcon(const QString& maskPath, bool darkTheme)
+{
+    QPixmap mask(maskPath);
+    if (mask.isNull()) {
+        return QIcon(maskPath);
+    }
+    QPixmap tinted(mask.size());
+    tinted.setDevicePixelRatio(mask.devicePixelRatio());
+    tinted.fill(Qt::transparent);
+    QPainter painter(&tinted);
+    painter.drawPixmap(0, 0, mask);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(tinted.rect(), darkTheme ? QColor(240, 240, 240) : QColor(31, 31, 31));
+    painter.end();
+    return QIcon(tinted);
+}
+#endif
 
 static const char* barrierIconNames[] =
 {
@@ -320,6 +350,11 @@ void MainWindow::loadSettings()
     m_pLineEditConfigFile->setText(settings().value("configFile", QDir::homePath() + "/" + barrierConfigName).toString());
     m_pGroupClient->setChecked(settings().value("groupClientChecked", true).toBool());
     m_pLineEditHostname->setText(settings().value("serverHostname").toString());
+
+    const QByteArray geometry = settings().value("mainWindowGeometry").toByteArray();
+    if (!geometry.isEmpty()) {
+        restoreGeometry(geometry);
+    }
 }
 
 void MainWindow::initConnections()
@@ -332,6 +367,11 @@ void MainWindow::initConnections()
     connect(m_pActionLockCursor, &QAction::triggered, this, &MainWindow::toggleLockCursor);
     connect(m_pActionShowLog, SIGNAL(triggered()), this, SLOT(showLogWindow()));
     connect(m_pActionQuit, SIGNAL(triggered()), qApp, SLOT(quit()));
+#if !defined(Q_OS_MAC) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
+        setIcon(static_cast<qBarrierState>(m_BarrierState));
+    });
+#endif
 }
 
 void MainWindow::saveSettings()
@@ -343,6 +383,7 @@ void MainWindow::saveSettings()
     settings().setValue("useInternalConfig", m_pRadioInternalConfig->isChecked());
     settings().setValue("groupClientChecked", m_pGroupClient->isChecked());
     settings().setValue("serverHostname", m_pLineEditHostname->text());
+    settings().setValue("mainWindowGeometry", saveGeometry());
 
     settings().sync();
 }
@@ -350,9 +391,12 @@ void MainWindow::saveSettings()
 void MainWindow::setIcon(qBarrierState state)
 {
     if (m_pTrayIcon) {
-        QIcon icon = QIcon::fromTheme(barrierIconNames[state], QIcon(barrierIconFiles[state]));
 #if defined(Q_OS_MAC)
+        QIcon icon = QIcon::fromTheme(barrierIconNames[state], QIcon(barrierIconFiles[state]));
         icon.setIsMask(true);
+#else
+        QIcon fallback = renderAdaptiveTrayIcon(barrierIconFiles[state], isDarkDesktopTheme());
+        QIcon icon = QIcon::fromTheme(barrierIconNames[state], fallback);
 #endif
         m_pTrayIcon->setIcon(icon);
     }

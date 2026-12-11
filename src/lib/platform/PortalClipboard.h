@@ -42,6 +42,9 @@ public:
 
     // Listed in preference order: richer formats first.
     static constexpr SupportedMime kSupportedMimes[] = {
+#if HAVE_LIBPNG
+        {"image/png", IClipboard::kBitmap},
+#endif
         {"image/bmp", IClipboard::kBitmap},
         {"text/html", IClipboard::kHTML},
         {"text/plain;charset=utf-8", IClipboard::kText},
@@ -57,8 +60,14 @@ public:
     static const SupportedMime* pickSupportedMime(const char* const* available);
     static std::string encodeFormat(IClipboard::EFormat format, const std::string& data);
     static std::string decodeFormat(IClipboard::EFormat format, const std::string& bytes);
+    static std::string encodeForMime(const char* mime, IClipboard::EFormat format, const std::string& data);
+    static std::string decodeForMime(const char* mime, IClipboard::EFormat format, const std::string& bytes);
     static std::string dibToBmp(const std::string& dib);
     static std::string bmpToDib(const std::string& bmp);
+#if HAVE_LIBPNG
+    static std::string dibToPng(const std::string& dib);
+    static std::string pngToDib(const std::string& png);
+#endif
 
 #if HAVE_LIBPORTAL_CLIPBOARD
     static std::string readSelectionBytes(XdpSession* session, const char* mime, std::size_t maxBytes);

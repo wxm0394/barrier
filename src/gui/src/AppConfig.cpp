@@ -147,7 +147,8 @@ void AppConfig::loadSettings()
     m_LogToFile = settings().value("logToFile", false).toBool();
     m_LogFilename = settings().value("logFilename", barrierLogDir() + "barrier.log").toString();
     m_WizardLastRun = settings().value("wizardLastRun", 0).toInt();
-    m_Language = settings().value("language", QLocale::system().name()).toString();
+    m_Language = settings().value("language", QLocale::system().name().replace('_', '-')).toString();
+    m_Language.replace('_', '-');
     m_StartedBefore = settings().value("startedBefore", false).toBool();
     m_AutoConfig = settings().value("autoConfig", true).toBool();
     QVariant elevateMode = settings().value("elevateModeEnum");

@@ -17,8 +17,11 @@
 
 #include "LogWindow.h"
 
+#include <QCloseEvent>
 #include <QDateTime>
+#include <QHideEvent>
 #include <QKeySequence>
+#include <QSettings>
 #include <QShortcut>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -44,6 +47,30 @@ LogWindow::LogWindow(QWidget *parent) :
 
     auto* findShortcut = new QShortcut(QKeySequence::Find, this);
     connect(findShortcut, &QShortcut::activated, this, &LogWindow::focusSearchBar);
+
+    QSettings settings;
+    const QByteArray geometry = settings.value("logWindowGeometry").toByteArray();
+    if (!geometry.isEmpty()) {
+        restoreGeometry(geometry);
+    }
+}
+
+void LogWindow::saveWindowGeometry() const
+{
+    QSettings settings;
+    settings.setValue("logWindowGeometry", saveGeometry());
+}
+
+void LogWindow::closeEvent(QCloseEvent* event)
+{
+    saveWindowGeometry();
+    QDialog::closeEvent(event);
+}
+
+void LogWindow::hideEvent(QHideEvent* event)
+{
+    saveWindowGeometry();
+    QDialog::hideEvent(event);
 }
 
 void LogWindow::startNewInstance()
