@@ -868,10 +868,7 @@ void ServerApp::handleLockCursorControl(const Event& event, void*)
     if (info == NULL) {
         return;
     }
-    m_events->addEvent(Event(
-        m_events->forServer().lockCursorToScreen(),
-        m_server->getEventTarget(),
-        Server::LockCursorToScreenInfo::alloc(info->m_state)));
+    m_server->lockCursorToScreen(info->m_state);
 }
 
 void ServerApp::startStdinControlThread()
