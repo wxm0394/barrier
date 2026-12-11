@@ -83,11 +83,9 @@ ClientApp::parseServerAddresses(const String& addressList, int defaultPort)
             end = addressList.size();
         }
         String token = addressList.substr(start, end - start);
-        const std::size_t first = token.find_first_not_of(" 	
-");
+        const std::size_t first = token.find_first_not_of(" \t\r\n");
         if (first != String::npos) {
-            const std::size_t last = token.find_last_not_of(" 	
-");
+            const std::size_t last = token.find_last_not_of(" \t\r\n");
             token = token.substr(first, last - first + 1);
             if (!token.empty()) {
                 addresses.emplace_back(token, defaultPort);
