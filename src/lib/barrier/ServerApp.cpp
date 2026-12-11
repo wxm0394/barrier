@@ -880,8 +880,7 @@ void ServerApp::startStdinControlThread()
     std::thread([events]() {
         std::string line;
         while (std::getline(std::cin, line)) {
-            while (!line.empty() && (line.back() == '' || line.back() == '
-' || line.back() == ' ' || line.back() == '	')) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) {
                 line.pop_back();
             }
             if (line == "lock_cursor on") {
