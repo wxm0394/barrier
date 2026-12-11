@@ -17,6 +17,8 @@
 
 #include "barrier/ArgParser.h"
 #include "barrier/ClientArgs.h"
+#include "net/NetworkAddress.h"
+#include "net/XSocket.h"
 #include "test/mock/barrier/MockArgParser.h"
 
 #include "test/global/gtest.h"
@@ -135,4 +137,31 @@ TEST(ClientArgsParsingTests, parseClientArgs_invalidTimeouts_returnFalse)
         const char* cmd[] = { "stub", "--keepalive-timeout", "abc", "192.168.1.10" };
         EXPECT_FALSE(argParser.parseClientArgs(clientArgs, 4, cmd));
     }
+}
+
+TEST(ClientArgsParsingTests, parseServerAddresses_singleAndMultipleFallbackAddresses)
+{
+    auto single = NetworkAddress::parseAddressList("192.168.1.10", 24800);
+    ASSERT_EQ(1u, single.size());
+    EXPECT_EQ("192.168.1.10", single[0].getHostname());
+    EXPECT_EQ(24800, single[0].getPort());
+
+    auto multi = NetworkAddress::parseAddressList(
+        " 192.168.1.10 , 100.64.0.5:24801 ; [::1]:24802 ; , backup.local ", 24800);
+    ASSERT_EQ(4u, multi.size());
+    EXPECT_EQ("192.168.1.10", multi[0].getHostname());
+    EXPECT_EQ(24800, multi[0].getPort());
+    EXPECT_EQ("100.64.0.5", multi[1].getHostname());
+    EXPECT_EQ(24801, multi[1].getPort());
+    EXPECT_EQ("::1", multi[2].getHostname());
+    EXPECT_EQ(24802, multi[2].getPort());
+    EXPECT_EQ("backup.local", multi[3].getHostname());
+    EXPECT_EQ(24800, multi[3].getPort());
+}
+
+TEST(ClientArgsParsingTests, parseServerAddresses_invalidPort_throws)
+{
+    EXPECT_THROW(
+        NetworkAddress::parseAddressList("192.168.1.10:99999, 100.64.0.5", 24800),
+        XSocketAddress);
 }

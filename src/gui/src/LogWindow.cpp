@@ -18,6 +18,10 @@
 #include "LogWindow.h"
 
 #include <QDateTime>
+#include <QKeySequence>
+#include <QShortcut>
+#include <QTextCursor>
+#include <QTextDocument>
 
 static QString getTimeStamp()
 {
@@ -32,6 +36,14 @@ LogWindow::LogWindow(QWidget *parent) :
     // repeatedly until Barrier is finished
     setAttribute(Qt::WA_DeleteOnClose, false);
     setupUi(this);
+
+    connect(m_pLineEditSearch, &QLineEdit::textChanged, this, &LogWindow::onSearchTextChanged);
+    connect(m_pLineEditSearch, &QLineEdit::returnPressed, this, &LogWindow::findNext);
+    connect(m_pButtonFindNext, &QPushButton::clicked, this, &LogWindow::findNext);
+    connect(m_pButtonFindPrev, &QPushButton::clicked, this, &LogWindow::findPrevious);
+
+    auto* findShortcut = new QShortcut(QKeySequence::Find, this);
+    connect(findShortcut, &QShortcut::activated, this, &LogWindow::focusSearchBar);
 }
 
 void LogWindow::startNewInstance()
@@ -69,4 +81,91 @@ void LogWindow::on_m_pButtonHide_clicked()
 void LogWindow::on_m_pButtonClearLog_clicked()
 {
     m_pLogOutput->clear();
+    updateSearchStatus(m_pLineEditSearch->text());
+}
+
+void LogWindow::focusSearchBar()
+{
+    m_pLineEditSearch->setFocus();
+    m_pLineEditSearch->selectAll();
+}
+
+void LogWindow::onSearchTextChanged(const QString& text)
+{
+    const bool hasQuery = !text.isEmpty();
+    m_pButtonFindNext->setEnabled(hasQuery);
+    m_pButtonFindPrev->setEnabled(hasQuery);
+
+    if (!hasQuery) {
+        m_pLabelSearchStatus->clear();
+        QTextCursor cursor = m_pLogOutput->textCursor();
+        cursor.clearSelection();
+        m_pLogOutput->setTextCursor(cursor);
+        return;
+    }
+
+    QTextCursor startCursor = m_pLogOutput->textCursor();
+    startCursor.movePosition(QTextCursor::Start);
+    m_pLogOutput->setTextCursor(startCursor);
+    findMatch(false);
+    updateSearchStatus(text);
+}
+
+void LogWindow::findNext()
+{
+    findMatch(false);
+    updateSearchStatus(m_pLineEditSearch->text());
+}
+
+void LogWindow::findPrevious()
+{
+    findMatch(true);
+    updateSearchStatus(m_pLineEditSearch->text());
+}
+
+bool LogWindow::findMatch(bool backward)
+{
+    const QString query = m_pLineEditSearch->text();
+    if (query.isEmpty()) {
+        return false;
+    }
+
+    const QTextDocument::FindFlags flags =
+        backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
+
+    if (m_pLogOutput->find(query, flags)) {
+        return true;
+    }
+
+    // Wrap around to the opposite end of the document
+    QTextCursor cursor = m_pLogOutput->textCursor();
+    cursor.movePosition(backward ? QTextCursor::End : QTextCursor::Start);
+    m_pLogOutput->setTextCursor(cursor);
+    return m_pLogOutput->find(query, flags);
+}
+
+void LogWindow::updateSearchStatus(const QString& query)
+{
+    if (query.isEmpty()) {
+        m_pLabelSearchStatus->clear();
+        return;
+    }
+
+    const QString content = m_pLogOutput->toPlainText();
+    int count = 0;
+    qsizetype pos = 0;
+    while ((pos = content.indexOf(query, pos, Qt::CaseInsensitive)) != -1) {
+        ++count;
+        pos += query.size();
+    }
+
+    if (count == 0) {
+        m_pLabelSearchStatus->setText(tr("No matches"));
+    }
+    else if (count == 1) {
+        m_pLabelSearchStatus->setText(tr("1 match"));
+    }
+    else {
+        m_pLabelSearchStatus->setText(tr("%1 matches").arg(count));
+    }
 }
