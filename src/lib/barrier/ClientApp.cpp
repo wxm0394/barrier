@@ -75,32 +75,7 @@ ClientApp::ClientApp(IEventQueue* events, CreateTaskBarReceiverFunc createTaskBa
 std::vector<NetworkAddress>
 ClientApp::parseServerAddresses(const String& addressList, int defaultPort)
 {
-    std::vector<NetworkAddress> addresses;
-    std::size_t start = 0;
-    while (start <= addressList.size()) {
-        std::size_t end = addressList.find_first_of(",;", start);
-        if (end == String::npos) {
-            end = addressList.size();
-        }
-        String token = addressList.substr(start, end - start);
-        const std::size_t first = token.find_first_not_of(" \t\r\n");
-        if (first != String::npos) {
-            const std::size_t last = token.find_last_not_of(" \t\r\n");
-            token = token.substr(first, last - first + 1);
-            if (!token.empty()) {
-                addresses.emplace_back(token, defaultPort);
-            }
-        }
-        if (end == addressList.size()) {
-            break;
-        }
-        start = end + 1;
-    }
-
-    if (addresses.empty()) {
-        addresses.emplace_back(addressList, defaultPort);
-    }
-    return addresses;
+    return NetworkAddress::parseAddressList(addressList, defaultPort);
 }
 
 ClientApp::~ClientApp()

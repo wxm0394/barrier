@@ -16,8 +16,8 @@
  */
 
 #include "barrier/ArgParser.h"
-#include "barrier/ClientApp.h"
 #include "barrier/ClientArgs.h"
+#include "net/NetworkAddress.h"
 #include "net/XSocket.h"
 #include "test/mock/barrier/MockArgParser.h"
 
@@ -141,12 +141,12 @@ TEST(ClientArgsParsingTests, parseClientArgs_invalidTimeouts_returnFalse)
 
 TEST(ClientArgsParsingTests, parseServerAddresses_singleAndMultipleFallbackAddresses)
 {
-    auto single = ClientApp::parseServerAddresses("192.168.1.10", 24800);
+    auto single = NetworkAddress::parseAddressList("192.168.1.10", 24800);
     ASSERT_EQ(1u, single.size());
     EXPECT_EQ("192.168.1.10", single[0].getHostname());
     EXPECT_EQ(24800, single[0].getPort());
 
-    auto multi = ClientApp::parseServerAddresses(
+    auto multi = NetworkAddress::parseAddressList(
         " 192.168.1.10 , 100.64.0.5:24801 ; [::1]:24802 ; , backup.local ", 24800);
     ASSERT_EQ(4u, multi.size());
     EXPECT_EQ("192.168.1.10", multi[0].getHostname());
@@ -162,6 +162,6 @@ TEST(ClientArgsParsingTests, parseServerAddresses_singleAndMultipleFallbackAddre
 TEST(ClientArgsParsingTests, parseServerAddresses_invalidPort_throws)
 {
     EXPECT_THROW(
-        ClientApp::parseServerAddresses("192.168.1.10:99999, 100.64.0.5", 24800),
+        NetworkAddress::parseAddressList("192.168.1.10:99999, 100.64.0.5", 24800),
         XSocketAddress);
 }
