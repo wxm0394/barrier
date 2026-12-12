@@ -25,6 +25,11 @@
 #include <QPixmap>
 #include <QSignalBlocker>
 #include <QStyleHints>
+#if defined(Q_OS_LINUX)
+#include <signal.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+#endif
 #include <QGuiApplication>
 #include <QTimer>
 
@@ -607,7 +612,16 @@ void MainWindow::startBarrier()
 
     if (desktopMode)
     {
-        setBarrierProcess(new QProcess(this));
+        QProcess* proc = new QProcess(this);
+#if defined(Q_OS_LINUX)
+        const pid_t parentPid = getpid();
+        proc->setChildProcessModifier([parentPid]() {
+            if (prctl(PR_SET_PDEATHSIG, SIGTERM) == 0 && getppid() != parentPid) {
+                _exit(0);
+            }
+        });
+#endif
+        setBarrierProcess(proc);
     }
     else
     {

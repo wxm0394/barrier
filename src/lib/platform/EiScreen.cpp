@@ -860,9 +860,10 @@ void EiScreen::handleSystemEvent(const Event& sysevent, void*)
                 // We're using libei which emulates the various seat/device remove events
                 // so by the time we get here our EiScreen should be in a neutral state.
                 //
-                // We must release the xdg-portal InputCapture in case it is still active
-                // so that the cursor is usable and not stuck on the InputLeap server.
+                // Release and recreate the portal session (InputCapture on server,
+                // RemoteDesktop on client) so sleep/wake or compositor restarts recover cleanly.
                 LOG((CLOG_WARN "disconnected from eis, will afterwards commence attempt to reconnect"));
+                ei_event_unref(event);
 #if HAVE_LIBPORTAL_INPUTCAPTURE
                 if (is_primary_) {
                     LOG((CLOG_DEBUG "re-allocating portal input capture connection and releasing active captures"));
@@ -875,8 +876,13 @@ void EiScreen::handleSystemEvent(const Event& sysevent, void*)
                     }
                 }
 #endif
+                if (!is_primary_ && portal_remote_desktop_) {
+                    LOG((CLOG_DEBUG "re-allocating portal remote desktop connection after EIS disconnect"));
+                    delete portal_remote_desktop_;
+                    portal_remote_desktop_ = new PortalRemoteDesktop(this, this->events_);
+                }
                 this->handle_portal_session_closed(sysevent, nullptr);
-                break;
+                return;
             case EI_EVENT_DEVICE_PAUSED:
                 LOG((CLOG_DEBUG "device %s is paused", ei_device_get_name(device)));
                 break;
