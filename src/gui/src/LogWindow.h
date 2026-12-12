@@ -45,9 +45,14 @@ class LogWindow : public QDialog, public Ui::LogWindowBase
         void findPrevious();
         void focusSearchBar();
 
+    protected:
+        void closeEvent(QCloseEvent* event) override;
+        void hideEvent(QHideEvent* event) override;
+
     private:
         bool findMatch(bool backward);
         void updateSearchStatus(const QString& query);
+        void saveWindowGeometry() const;
 
 };
 

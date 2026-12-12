@@ -60,7 +60,7 @@ jobs:
             libssl-dev libcurl4-openssl-dev \
             libavahi-compat-libdnssd-dev \
             libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
-            libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev \
+            libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev libpng-dev \
             libgtest-dev libgmock-dev
 
       - name: Configure

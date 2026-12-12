@@ -23,6 +23,7 @@
 #include "platform/EiClipboard.h"
 #include "platform/PortalRestoreToken.h"
 #if HAVE_LIBPORTAL_CLIPBOARD
+#include "platform/PortalBarrierGeometry.h"
 #include "platform/PortalClipboard.h"
 #endif
 
@@ -463,78 +464,37 @@ void PortalInputCapture::cb_zones_changed(XdpInputCaptureSession* session, GVari
         g_object_unref(b);
     barriers_.clear();
 
+    std::vector<barrier::PortalZoneRect> zoneRects;
     auto zones = xdp_input_capture_session_get_zones(session);
     while (zones != nullptr) {
         guint w, h;
         gint x, y;
-        g_object_get(zones->data, "width", &w, "height", &h, "x", &x, "y", &y, nullptr  );
-
+        g_object_get(zones->data, "width", &w, "height", &h, "x", &x, "y", &y, nullptr);
         LOG((CLOG_DEBUG "Zone at %dx%d@%d,%d", w, h, x, y));
-
-        int x1, x2, y1, y2;
-
-        // Hardcoded behaviour: our pointer barriers are always at the edges of all zones.
-        // Since the implementation is supposed to reject the ones in the wrong
-        // place, we can just install barriers everywhere and let EIS figure it out.
-        // Also a lot easier to implement for now though it doesn't cover
-        // differently-sized screens...
-        auto id = barriers_.size() + 1;
-        x1 = x;
-        y1 = y;
-        x2 = x + w - 1;
-        y2 = y;
-        LOG((CLOG_DEBUG "Barrier (top) %zd at %d,%d-%d,%d", id, x1, y1, x2, y2));
-        barriers_.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
-                            g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER,
-                                         "id", id,
-                                         "x1", x1,
-                                         "y1", y1,
-                                         "x2", x2,
-                                         "y2", y2,
-                                         nullptr)));
-        id = barriers_.size() + 1;
-        x1 = x + w;
-        y1 = y;
-        x2 = x + w;
-        y2 = y + h - 1;
-        LOG((CLOG_DEBUG "Barrier (right) %zd at %d,%d-%d,%d", id, x1, y1, x2, y2));
-        barriers_.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
-                            g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER,
-                                         "id", id,
-                                         "x1", x1,
-                                         "y1", y1,
-                                         "x2", x2,
-                                         "y2", y2,
-                                         nullptr)));
-        id = barriers_.size() + 1;
-        x1 = x;
-        y1 = y;
-        x2 = x;
-        y2 = y + h - 1;
-        LOG((CLOG_DEBUG "Barrier (left) %zd at %d,%d-%d,%d", id, x1, y1, x2, y2));
-        barriers_.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
-                            g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER,
-                                         "id", id,
-                                         "x1", x1,
-                                         "y1", y1,
-                                         "x2", x2,
-                                         "y2", y2,
-                                         nullptr)));
-        id = barriers_.size() + 1;
-        x1 = x;
-        y1 = y + h;
-        x2 = x + w - 1;
-        y2 = y + h;
-        LOG((CLOG_DEBUG "Barrier (bottom) %zd at %d,%d-%d,%d", id, x1, y1, x2, y2));
-        barriers_.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
-                            g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER,
-                                         "id", id,
-                                         "x1", x1,
-                                         "y1", y1,
-                                         "x2", x2,
-                                         "y2", y2,
-                                         nullptr)));
+        zoneRects.push_back({x, y, static_cast<int>(w), static_cast<int>(h)});
         zones = zones->next;
+    }
+
+    const auto outerBarriers = barrier::computeOuterEdgeBarriers(zoneRects);
+    for (const auto& seg : outerBarriers) {
+        const auto id = barriers_.size() + 1;
+        const char* edgeName = "top";
+        switch (seg.edge) {
+        case barrier::PortalBarrierSegment::Edge::Top:    edgeName = "top"; break;
+        case barrier::PortalBarrierSegment::Edge::Right:  edgeName = "right"; break;
+        case barrier::PortalBarrierSegment::Edge::Left:   edgeName = "left"; break;
+        case barrier::PortalBarrierSegment::Edge::Bottom: edgeName = "bottom"; break;
+        }
+        LOG((CLOG_DEBUG "Barrier (%s) %zd at %d,%d-%d,%d",
+             edgeName, id, seg.x1, seg.y1, seg.x2, seg.y2));
+        barriers_.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
+                            g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER,
+                                         "id", id,
+                                         "x1", seg.x1,
+                                         "y1", seg.y1,
+                                         "x2", seg.x2,
+                                         "y2", seg.y2,
+                                         nullptr)));
     }
 
     GList* list = nullptr;

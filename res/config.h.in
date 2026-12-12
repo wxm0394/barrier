@@ -171,3 +171,6 @@
 
 /* Define to 1 if libportal supports InputCapture v2 restore tokens. */
 #cmakedefine HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE 1
+
+/* Define if libpng is available for Wayland PNG clipboard conversion. */
+#cmakedefine HAVE_LIBPNG 1
