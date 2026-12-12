@@ -1059,7 +1059,15 @@ Double click on a screen to edit its settings.</source>
             <source>Save log file to...</source>
             <translation>保存日志文件…</translation>
         </message>
-    </context>
+        <message>
+        <source>Startup on Login</source>
+        <translation>开机自启</translation>
+    </message>
+    <message>
+        <source>Could not update system login autostart setting: %1</source>
+        <translation>无法更新系统登录自启动设置：%1</translation>
+    </message>
+</context>
     <context>
         <name>SettingsDialogBase</name>
         <message>
@@ -1213,7 +1221,11 @@ Double click on a screen to edit its settings.</source>
             <source>Reset Wayland Permission</source>
             <translation>重置 Wayland 授权</translation>
         </message>
-    </context>
+        <message>
+        <source>Start Barrier on system &amp;login</source>
+        <translation>登录系统时自动启动 Barrier(&amp;L)</translation>
+    </message>
+</context>
     <context>
         <name>SetupWizard</name>
         <message>
