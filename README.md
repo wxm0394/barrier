@@ -7,11 +7,22 @@
 
 This fork (`wxm0394/barrier`) modernizes upstream `debauchee/barrier` for current operating systems:
 
-- **Qt6 + C++17 + OpenSSL 3** across Linux, macOS, and Windows (removed legacy Qt5 and vendored OpenSSL 1.0.2l).
-- **Native Linux Wayland support** via `libei` and `xdg-desktop-portal` (input capture, remote desktop, clipboard sync, and persistent `XdpRestoreToken` so you aren't prompted on every reconnect).
-- **Low-latency, resilient networking**: `5s` default connect timeout, fast reconnect backoff (`0.5s → 1s → 2s → 5s`), kernel TCP keepalive + `TCP_USER_TIMEOUT` + `IPTOS_LOWDELAY`, and configurable timeouts in both CLI (`--connect-timeout`, `--keepalive-timeout`) and GUI.
-- **Security hardening**: `0600` atomic PEM key generation, 63-bit random certificate serials, `SSL_OP_NO_COMPRESSION`, and one-click SHA-256 fingerprint copy.
-- **Improved Qt6 GUI/UX**: live session backend/TLS badge (e.g. `[Wayland (libei) · TLS]`), single-click tray restore, GUI timeout settings, and one-click Wayland permission reset.
+- **Qt6 + C++17 + OpenSSL 3** across Linux (`x86_64` & `aarch64`), macOS (`arm64` Apple Silicon & `x86_64` Intel), and Windows (`x64`).
+- **Native Linux Wayland support** via `libei` and `xdg-desktop-portal`:
+  - Multi-monitor outer-edge `InputCapture` pointer barriers (automatically excludes shared interior edges between adjacent monitors).
+  - Persistent `XdpRestoreToken` (`0600`) so you aren't prompted on every reconnect, plus one-click reset in Settings.
+  - Clipboard text (including full UTF-8 / Emoji), HTML, and **PNG image** sync (`libpng` ↔ Barrier DIB).
+  - Horizontal scroll wheel and mouse side buttons (Back/Forward).
+- **Low-latency, resilient networking**:
+  - `5s` default connect timeout, fast reconnect backoff (`0.5s → 1s → 2s → 5s`), silent reconnect log deduplication, kernel TCP keepalive + `TCP_USER_TIMEOUT` + `IPTOS_LOWDELAY`.
+  - Multi-server address failover (`host1, host2:port`) for automatic fallback across multiple server IPs/interfaces.
+  - Configurable timeouts in both CLI (`--connect-timeout`, `--keepalive-timeout`) and GUI.
+- **Security hardening**: TLS 1.2+ enforcement, `SSL_OP_NO_COMPRESSION`, `0600` atomic PEM key generation, 63-bit random certificate serials, and one-click SHA-256 fingerprint copy.
+- **Polished Qt6 GUI/UX**:
+  - Complete Simplified Chinese (`zh-CN`) localization with automatic system locale normalization (`zh_CN` → `zh-CN`).
+  - Cross-platform **Start Barrier on system login** (Linux XDG autostart with AppImage support, macOS LaunchAgent, Windows `HKCU\...\Run`).
+  - Adaptive dark/light tray icons on Linux & Windows (native mask on macOS), single-click tray restore, and tray quick actions (**Reload** & **Lock Cursor to Screen**).
+  - Single-instance guard (activates existing window instead of spawning duplicates), persistent MainWindow & resizable LogWindow geometry, live LogWindow search bar, and live session backend/TLS badge (e.g. `[Wayland (libei) · TLS]`).
 
 ---
 
@@ -21,9 +32,10 @@ Pre-built binaries and `SHA256SUMS.txt` are published on the [GitHub Releases](h
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| **Linux (x86_64)** | `.deb` / `.AppImage` / `.tar.gz` | Supports both Wayland (`libei` + `xdg-desktop-portal`) and X11. |
-| **macOS** | `.dmg` | Ad-hoc signed `Barrier.app` (runs natively on Intel and via Rosetta 2 on Apple Silicon). |
-| **Windows (x64)** | portable `.zip` | Self-contained bundle with Qt6, OpenSSL 3, and MSVC runtime DLLs. |
+| **Linux (`x86_64` & `aarch64`)** | `.AppImage` / `.deb` / `.tar.gz` | Native Wayland (`libei` + `xdg-desktop-portal` + `libpng`) and X11. |
+| **macOS Apple Silicon (`arm64`)** | `barrier-*-macos-arm64.dmg` | Native Apple Silicon `Barrier.app` (ad-hoc signed). |
+| **macOS Intel (`x86_64`)** | `barrier-*-macos-x86_64.dmg` | Native Intel `Barrier.app` (ad-hoc signed). |
+| **Windows (`x64`)** | `barrier-*-windows-x64-setup.exe` / `.zip` | 64-bit NSIS installer (English & 简体中文, auto firewall rule) or portable `.zip`. |
 
 ### First-Run Notes
 
@@ -33,13 +45,13 @@ Pre-built binaries and `SHA256SUMS.txt` are published on the [GitHub Releases](h
   xattr -dr com.apple.quarantine /Applications/Barrier.app
   ```
   Then grant **Accessibility** permission under *System Settings → Privacy & Security → Accessibility*.
-- **Windows**: Extract the `.zip` archive anywhere and launch `barrier.exe`. Allow local network access when prompted by Windows Defender Firewall.
+- **Windows**: Run `barrier-*-windows-x64-setup.exe` for a standard install (includes Start Menu shortcuts and TCP 24800 firewall rule), or extract the portable `.zip` and launch `barrier.exe`.
 
 ---
 
 ## Building from Source
 
-### Linux (Ubuntu 24.04 / Debian)
+### Linux (Ubuntu 24.04 / Debian — `x86_64` & `aarch64`)
 
 ```bash
 sudo apt-get install -y \
@@ -47,7 +59,7 @@ sudo apt-get install -y \
   qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-wayland \
   libssl-dev libcurl4-openssl-dev libavahi-compat-libdnssd-dev \
   libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
-  libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev \
+  libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev libpng-dev \
   libgtest-dev libgmock-dev
 
 cmake -B build -G Ninja \
@@ -60,7 +72,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-### macOS
+### macOS (`arm64` & `x86_64`)
 
 ```bash
 brew install cmake ninja qt@6 openssl@3 googletest
@@ -81,7 +93,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-### Windows (x64 MSVC + vcpkg + Qt6)
+### Windows (`x64` MSVC + vcpkg + Qt6)
 
 From a **Developer PowerShell for VS**:
 

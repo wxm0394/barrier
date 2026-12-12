@@ -22,6 +22,7 @@
 #include "QBarrierApplication.h"
 #include "QUtility.h"
 #include "AppConfig.h"
+#include "AutoStartManager.h"
 #include "SslCertificate.h"
 #include "MainWindow.h"
 #include "common/DataDirectories.h"
@@ -51,6 +52,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, AppConfig& config) :
     setIndexFromItemData(m_pComboLanguage, appConfig().language());
     m_pCheckBoxAutoHide->setChecked(appConfig().getAutoHide());
     m_pCheckBoxAutoStart->setChecked(appConfig().getAutoStart());
+    m_pCheckBoxLaunchOnLogin->setChecked(AutoStartManager::isEnabled());
     m_pCheckBoxMinimizeToTray->setChecked(appConfig().getMinimizeToTray());
     m_pCheckBoxEnableCrypto->setChecked(m_appConfig.getCryptoEnabled());
     checkbox_require_client_certificate->setChecked(m_appConfig.getRequireClientCertificate());
@@ -91,6 +93,18 @@ void SettingsDialog::accept()
     }
     m_appConfig.setClientKeepAliveTimeout(keepAliveTimeout);
     m_appConfig.saveSettings();
+
+    const bool wantLoginAutoStart = m_pCheckBoxLaunchOnLogin->isChecked();
+    if (wantLoginAutoStart != AutoStartManager::isEnabled()) {
+        QString err;
+        if (!AutoStartManager::setEnabled(wantLoginAutoStart, &err)) {
+            QMessageBox::warning(
+                this,
+                tr("Startup on Login"),
+                tr("Could not update system login autostart setting: %1").arg(err));
+        }
+    }
+
     QDialog::accept();
 }
 

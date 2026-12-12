@@ -10,12 +10,14 @@ set (CMAKE_INCLUDE_CURRENT_DIR ON)
 # files that are used both in tests and the app
 set(GUI_COMMON_SOURCE_FILES
     src/Action.cpp
+    src/AutoStartManager.cpp
     src/Hotkey.cpp
     src/KeySequence.cpp
 )
 
 set(GUI_COMMON_HEADER_FILES
     src/Action.h
+    src/AutoStartManager.h
     src/Hotkey.h
     src/KeySequence.h
 )
@@ -180,6 +182,7 @@ endif()
 
 if (BARRIER_BUILD_TESTS)
     set(GUI_TEST_SOURCE_FILES
+        test/AutoStartManagerTests.cpp
         test/KeySequenceTests.cpp
         test/HotkeyTests.cpp
         test/main.cpp
