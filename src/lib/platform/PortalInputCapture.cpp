@@ -64,6 +64,11 @@ PortalInputCapture::PortalInputCapture(EiScreen* screen, IEventQueue* events) :
 
 PortalInputCapture::~PortalInputCapture()
 {
+    if (reenable_timeout_id_ != 0) {
+        g_source_remove(reenable_timeout_id_);
+        reenable_timeout_id_ = 0;
+    }
+
     if (g_main_loop_is_running(glib_main_loop_))
         g_main_loop_quit(glib_main_loop_);
 
@@ -408,10 +413,16 @@ void PortalInputCapture::cb_disabled(XdpInputCaptureSession* session, GVariant* 
     // But we don't know *why* we got disabled (and it's doubtfull we ever will), so
     // we just assume that the zones will change or something and we can re-enable again
     // ... very soon
-    g_timeout_add(1000,
+    if (reenable_timeout_id_ != 0) {
+        g_source_remove(reenable_timeout_id_);
+        reenable_timeout_id_ = 0;
+    }
+    reenable_timeout_id_ = g_timeout_add(1000,
                   [](gpointer data) -> gboolean {
-                      reinterpret_cast<PortalInputCapture*>(data)->enable();
-                  return false;
+                      auto* self = reinterpret_cast<PortalInputCapture*>(data);
+                      self->reenable_timeout_id_ = 0;
+                      self->enable();
+                      return G_SOURCE_REMOVE;
                   },
                   this);
 }

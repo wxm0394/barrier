@@ -111,6 +111,7 @@ private:
 
     bool enabled_ = false;
     bool is_active_ = false;
+    guint reenable_timeout_id_ = 0;
     std::uint32_t activation_id_ = 0;
 
     std::vector<XdpInputCapturePointerBarrier*> barriers_;

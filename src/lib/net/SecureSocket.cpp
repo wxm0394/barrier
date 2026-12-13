@@ -450,11 +450,11 @@ SecureSocket::secureAccept(int socket)
     checkResult(r, secure_accept_retry_);
 
     if (isFatal()) {
-        // tell user and sleep so the socket isn't hammered.
+        // Do not sleep on the SocketMultiplexer I/O thread; blocking here freezes
+        // active clients during failed handshakes or port scans.
         LOG((CLOG_ERR "failed to accept secure socket"));
         LOG((CLOG_INFO "client connection may not be secure"));
         m_secureReady = false;
-        ARCH->sleep(1);
         secure_accept_retry_ = 0;
         return -1; // Failed, error out
     }

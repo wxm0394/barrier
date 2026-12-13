@@ -41,6 +41,8 @@ public:
     void pollPressedKeys(KeyButtonSet& pressedKeys) const override;
     KeyID map_key_from_keyval(std::uint32_t keyval) const;
     void update_xkb_state(std::uint32_t keyval, bool is_pressed);
+    void update_xkb_modifiers(std::uint32_t depressed, std::uint32_t latched,
+                              std::uint32_t locked, std::uint32_t group);
 
 protected:
     // KeyState overrides
