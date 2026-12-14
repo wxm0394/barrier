@@ -143,6 +143,7 @@ void EiScreen::init_ei()
 
 void EiScreen::cleanup_ei()
 {
+    pressed_buttons_.clear();
     if (ei_pointer_) {
             free(ei_device_get_user_data(ei_pointer_));
             ei_device_set_user_data(ei_pointer_, nullptr);
@@ -261,7 +262,11 @@ std::int32_t EiScreen::getJumpZoneSize() const
 
 bool EiScreen::isAnyMouseButtonDown(uint32_t& buttonID) const
 {
-    return false;
+    if (pressed_buttons_.empty()) {
+        return false;
+    }
+    buttonID = *pressed_buttons_.begin();
+    return true;
 }
 
 void EiScreen::getCursorCenter(int32_t& x, int32_t& y) const
@@ -658,6 +663,12 @@ void EiScreen::on_button_event(ei_event* event)
         return;
     }
 
+    if (pressed) {
+        pressed_buttons_.insert(button);
+    } else {
+        pressed_buttons_.erase(button);
+    }
+
     send_event(pressed ? events_->forIPrimaryScreen().buttonDown()
                        : events_->forIPrimaryScreen().buttonUp(),
                ButtonInfo::alloc(button, mask));
@@ -893,7 +904,13 @@ void EiScreen::handleSystemEvent(const Event& sysevent, void*)
                 }
                 break;
             case EI_EVENT_KEYBOARD_MODIFIERS:
-                // FIXME
+                if (key_state_) {
+                    key_state_->update_xkb_modifiers(
+                        ei_event_keyboard_get_xkb_mods_depressed(event),
+                        ei_event_keyboard_get_xkb_mods_latched(event),
+                        ei_event_keyboard_get_xkb_mods_locked(event),
+                        ei_event_keyboard_get_xkb_group(event));
+                }
                 break;
 
             // events below are for a receiver context (barriers)

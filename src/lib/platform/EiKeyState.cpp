@@ -275,6 +275,18 @@ KeyID EiKeyState::map_key_from_keyval(uint32_t keyval) const
 void EiKeyState::update_xkb_state(uint32_t keyval, bool is_pressed)
 {
     LOG((CLOG_DEBUG1 "update_xkb_state keyval=%d pressed=%i", keyval, is_pressed));
-    xkb_state_update_key(xkb_state_, keyval, is_pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+    if (xkb_state_) {
+        xkb_state_update_key(xkb_state_, keyval, is_pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+    }
+}
+
+void EiKeyState::update_xkb_modifiers(std::uint32_t depressed, std::uint32_t latched,
+                                      std::uint32_t locked, std::uint32_t group)
+{
+    LOG((CLOG_DEBUG1 "update_xkb_modifiers depressed=0x%x latched=0x%x locked=0x%x group=%u",
+         depressed, latched, locked, group));
+    if (xkb_state_) {
+        xkb_state_update_mask(xkb_state_, depressed, latched, locked, 0, 0, group);
+    }
 }
 

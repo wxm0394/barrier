@@ -166,6 +166,7 @@ private:
 
     double buffer_dx = 0;
     double buffer_dy = 0;
+    std::set<ButtonID> pressed_buttons_;
 
     mutable std::mutex mutex_;
 
