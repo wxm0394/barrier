@@ -22,6 +22,7 @@ option (BARRIER_BUILD_GUI "Build the GUI" ON)
 option (BARRIER_BUILD_INSTALLER "Build the installer" ON)
 option (BARRIER_BUILD_TESTS "Build the tests" ON)
 option (BARRIER_BUILD_LIBEI "Build with libei/Wayland support" OFF)
+option (BARRIER_REQUIRE_FULL_WAYLAND "Fail configure if full Wayland libportal features (InputCapture, Clipboard, RestoreToken) or libpng are missing" OFF)
 option (BARRIER_USE_EXTERNAL_GTEST "Use external installation of Google Test framework" OFF)
 
 set (CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -264,13 +265,14 @@ if (UNIX)
         include (FindPkgConfig)
         pkg_check_modules (LIBEI REQUIRED "libei-1.0 >= 0.99.1")
         pkg_check_modules (LIBXKBCOMMON REQUIRED xkbcommon)
-        pkg_check_modules (GLIB2 REQUIRED glib-2.0 gio-2.0)
+        pkg_check_modules (GLIB2 REQUIRED glib-2.0 gio-2.0 gio-unix-2.0)
         pkg_check_modules (LIBPORTAL REQUIRED libportal)
         find_library (LIBM m)
         find_package (PNG QUIET)
-        include_directories (${LIBEI_INCLUDE_DIRS} ${LIBXKBCOMMON_INCLUDE_DIRS} ${GLIB2_INCLUDE_DIRS} ${LIBPORTAL_INCLUDE_DIRS})
-        link_directories (${LIBEI_LIBRARY_DIRS} ${LIBXKBCOMMON_LIBRARY_DIRS} ${GLIB2_LIBRARY_DIRS} ${LIBPORTAL_LIBRARY_DIRS})
-        list (APPEND libs ${LIBEI_LINK_LIBRARIES} ${LIBXKBCOMMON_LINK_LIBRARIES} ${GLIB2_LINK_LIBRARIES} ${LIBPORTAL_LINK_LIBRARIES} ${LIBM})
+        include_directories (${LIBEI_INCLUDE_DIRS} ${LIBXKBCOMMON_INCLUDE_DIRS} ${LIBPORTAL_INCLUDE_DIRS} ${GLIB2_INCLUDE_DIRS})
+        link_directories (${LIBEI_LIBRARY_DIRS} ${LIBXKBCOMMON_LIBRARY_DIRS} ${LIBPORTAL_LIBRARY_DIRS} ${GLIB2_LIBRARY_DIRS})
+        # Place LIBPORTAL before GLIB2 so static libportal.a resolves GLib/GIO symbols cleanly.
+        list (APPEND libs ${LIBEI_LINK_LIBRARIES} ${LIBXKBCOMMON_LINK_LIBRARIES} ${LIBPORTAL_LINK_LIBRARIES} ${GLIB2_LINK_LIBRARIES} ${LIBM})
         if (PNG_FOUND)
             set (HAVE_LIBPNG 1)
             include_directories (${PNG_INCLUDE_DIRS})
@@ -291,6 +293,26 @@ if (UNIX)
             int main() { XdpOutputType out = XDP_OUTPUT_NONE; (void)out; return 0; }
         " HAVE_LIBPORTAL_OUTPUT_NONE)
         cmake_pop_check_state ()
+
+        message (STATUS "Wayland libportal ${LIBPORTAL_VERSION}: InputCapture=${HAVE_LIBPORTAL_INPUTCAPTURE} Clipboard=${HAVE_LIBPORTAL_CLIPBOARD} RestoreToken=${HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE} LibPNG=${HAVE_LIBPNG}")
+        if (BARRIER_REQUIRE_FULL_WAYLAND)
+            set (_missing_wayland_features "")
+            foreach (_feat
+                HAVE_LIBPORTAL_SESSION_CONNECT_TO_EIS
+                HAVE_LIBPORTAL_CREATE_REMOTE_DESKTOP_SESSION_FULL
+                HAVE_LIBPORTAL_INPUTCAPTURE
+                HAVE_LIBPORTAL_CLIPBOARD
+                HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
+                HAVE_LIBPORTAL_OUTPUT_NONE
+                HAVE_LIBPNG)
+                if (NOT ${_feat})
+                    list (APPEND _missing_wayland_features ${_feat})
+                endif()
+            endforeach()
+            if (_missing_wayland_features)
+                message (FATAL_ERROR "BARRIER_REQUIRE_FULL_WAYLAND is ON, but required Wayland feature(s) are missing: ${_missing_wayland_features}. Install libportal >= 0.10 and libpng-dev.")
+            endif()
+        endif()
     endif()
 
     set (ACCEPT_TYPE_ARG3 socklen_t)

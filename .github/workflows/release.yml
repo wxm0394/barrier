@@ -77,10 +77,34 @@ jobs:
             libssl-dev libcurl4-openssl-dev \
             libavahi-compat-libdnssd-dev \
             libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
-            libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev libpng-dev \
+            libei-dev meson libglib2.0-dev libxkbcommon-dev libpng-dev \
             libgtest-dev libgmock-dev
 
+      - name: Build static libportal 0.11.0 (full Wayland InputCapture + Clipboard + RestoreToken)
+        run: |
+          curl -fSL -o /tmp/libportal-0.11.0.tar.gz \
+            https://github.com/flatpak/libportal/archive/refs/tags/0.11.0.tar.gz
+          tar -xzf /tmp/libportal-0.11.0.tar.gz -C /tmp
+          meson setup /tmp/libportal-build /tmp/libportal-0.11.0 \
+            --prefix=/opt/libportal \
+            --libdir=lib \
+            -Ddefault_library=static \
+            -Dbackend-gtk3=disabled \
+            -Dbackend-gtk4=disabled \
+            -Dbackend-qt5=disabled \
+            -Dbackend-qt6=disabled \
+            -Dintrospection=false \
+            -Dvapi=false \
+            -Ddocs=false \
+            -Dtests=false \
+            -Dportal-tests=false
+          ninja -C /tmp/libportal-build
+          sudo ninja -C /tmp/libportal-build install
+          PKG_CONFIG_PATH=/opt/libportal/lib/pkgconfig pkg-config --modversion libportal
+
       - name: Configure
+        env:
+          PKG_CONFIG_PATH: /opt/libportal/lib/pkgconfig
         run: |
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -92,6 +116,7 @@ jobs:
             -DBARRIER_USE_EXTERNAL_GTEST=ON \
             -DBARRIER_BUILD_GUI=ON \
             -DBARRIER_BUILD_LIBEI=ON \
+            -DBARRIER_REQUIRE_FULL_WAYLAND=ON \
             -DBARRIER_BUILD_TESTS=ON
 
       - name: Build & Test

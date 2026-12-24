@@ -32,7 +32,7 @@ Pre-built binaries and `SHA256SUMS.txt` are published on the [GitHub Releases](h
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| **Linux (`x86_64` & `aarch64`)** | `.AppImage` / `.deb` / `.tar.gz` | Native Wayland (`libei` + `xdg-desktop-portal` + `libpng`) and X11. |
+| **Linux (`x86_64` & `aarch64`)** | `.AppImage` / `.deb` / `.tar.gz` | Native Wayland (statically linked `libportal 0.11.0` + `libei` + `libpng`) and X11. |
 | **macOS Apple Silicon (`arm64`)** | `barrier-*-macos-arm64.dmg` | Native Apple Silicon `Barrier.app` (ad-hoc signed). |
 | **macOS Intel (`x86_64`)** | `barrier-*-macos-x86_64.dmg` | Native Intel `Barrier.app` (ad-hoc signed). |
 | **Windows (`x64`)** | `barrier-*-windows-x64-setup.exe` / `.zip` | 64-bit NSIS installer (English & 简体中文, auto firewall rule) or portable `.zip`. |
@@ -53,20 +53,33 @@ Pre-built binaries and `SHA256SUMS.txt` are published on the [GitHub Releases](h
 
 ### Linux (Ubuntu 24.04 / Debian — `x86_64` & `aarch64`)
 
+> **Wayland note (`libportal >= 0.10`)**: Full Wayland support (`InputCapture` multi-monitor outer-edge barriers, portal clipboard, and persistent `XdpRestoreToken`) requires **`libportal >= 0.10`** (pre-built Release packages bundle `libportal 0.11.0` statically). Ubuntu 24.04's apt `libportal-dev` (`0.7.1`) lacks these symbols and will automatically downgrade to legacy `PortalRemoteDesktop`. To build from source with full Wayland support on Ubuntu 24.04, build static `libportal 0.11.0` first and pass `-DBARRIER_REQUIRE_FULL_WAYLAND=ON`:
+
 ```bash
 sudo apt-get install -y \
-  cmake ninja-build pkg-config \
+  cmake ninja-build meson pkg-config \
   qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-wayland \
   libssl-dev libcurl4-openssl-dev libavahi-compat-libdnssd-dev \
   libx11-dev libxtst-dev libxext-dev libxrandr-dev libxinerama-dev libxi-dev \
-  libei-dev libportal-dev libglib2.0-dev libxkbcommon-dev libpng-dev \
+  libei-dev libglib2.0-dev libxkbcommon-dev libpng-dev \
   libgtest-dev libgmock-dev
 
-cmake -B build -G Ninja \
+# Build static libportal 0.11.0 into /opt/libportal
+curl -fSL -o /tmp/libportal-0.11.0.tar.gz \
+  https://github.com/flatpak/libportal/archive/refs/tags/0.11.0.tar.gz
+tar -xzf /tmp/libportal-0.11.0.tar.gz -C /tmp
+meson setup /tmp/libportal-build /tmp/libportal-0.11.0 \
+  --prefix=/opt/libportal --libdir=lib -Ddefault_library=static \
+  -Dbackend-gtk3=disabled -Dbackend-gtk4=disabled -Dbackend-qt5=disabled -Dbackend-qt6=disabled \
+  -Dintrospection=false -Dvapi=false -Ddocs=false -Dtests=false -Dportal-tests=false
+ninja -C /tmp/libportal-build && sudo ninja -C /tmp/libportal-build install
+
+PKG_CONFIG_PATH=/opt/libportal/lib/pkgconfig cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DBARRIER_USE_EXTERNAL_GTEST=ON \
   -DBARRIER_BUILD_GUI=ON \
   -DBARRIER_BUILD_LIBEI=ON \
+  -DBARRIER_REQUIRE_FULL_WAYLAND=ON \
   -DBARRIER_BUILD_TESTS=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
