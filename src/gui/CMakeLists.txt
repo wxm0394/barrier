@@ -183,6 +183,7 @@ endif()
 if (BARRIER_BUILD_TESTS)
     set(GUI_TEST_SOURCE_FILES
         test/AutoStartManagerTests.cpp
+        test/VersionCheckerTests.cpp
         test/KeySequenceTests.cpp
         test/HotkeyTests.cpp
         test/main.cpp
@@ -192,6 +193,8 @@ if (BARRIER_BUILD_TESTS)
         ${GUI_TEST_SOURCE_FILES}
         ${GUI_COMMON_SOURCE_FILES}
         ${GUI_COMMON_HEADER_FILES}
+        src/VersionChecker.cpp
+        src/VersionChecker.h
     )
 
     add_test(NAME guiunittests COMMAND guiunittests)
