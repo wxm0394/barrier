@@ -27,11 +27,12 @@
 
 IpcClient::IpcClient() :
 m_ReaderStarted(false),
-m_Enabled(false)
+m_Enabled(false),
+m_LoggedError(false)
 {
     m_Socket = new QTcpSocket(this);
-    connect(m_Socket, SIGNAL(connected()), this, SLOT(connected()));
-    connect(m_Socket, SIGNAL(error(QAbstractSocket::SocketError)), this, SLOT(error(QAbstractSocket::SocketError)));
+    connect(m_Socket, &QTcpSocket::connected, this, &IpcClient::connected);
+    connect(m_Socket, &QTcpSocket::errorOccurred, this, &IpcClient::error);
 
     m_Reader = new IpcReader(m_Socket);
     connect(m_Reader, SIGNAL(readLogLine(const QString&)), this, SLOT(handleReadLogLine(const QString&)));
@@ -43,8 +44,33 @@ IpcClient::~IpcClient()
 
 void IpcClient::connected()
 {
+    m_LoggedError = false;
     sendHello();
     infoMessage("connection established");
+}
+
+bool IpcClient::isConnected() const
+{
+    return m_Socket != nullptr && m_Socket->state() == QAbstractSocket::ConnectedState;
+}
+
+bool IpcClient::waitForConnected(int msecs)
+{
+    if (isConnected()) {
+        return true;
+    }
+    if (m_Socket == nullptr) {
+        return false;
+    }
+    if (m_Socket->state() == QAbstractSocket::UnconnectedState) {
+        m_Enabled = true;
+        m_Socket->connectToHost(QHostAddress(QHostAddress::LocalHost), IPC_PORT);
+        if (!m_ReaderStarted) {
+            m_Reader->start();
+            m_ReaderStarted = true;
+        }
+    }
+    return m_Socket->waitForConnected(msecs);
 }
 
 void IpcClient::connectToHost()
@@ -62,6 +88,7 @@ void IpcClient::connectToHost()
 
 void IpcClient::disconnectFromHost()
 {
+    m_Enabled = false;
     infoMessage("service disconnect");
     m_Reader->stop();
     m_Socket->close();
@@ -76,15 +103,18 @@ void IpcClient::error(QAbstractSocket::SocketError error)
         default: text = QString("code=%1").arg(error); break;
     }
 
-    errorMessage(QString("ipc connection error, %1").arg(text));
+    if (!m_LoggedError) {
+        m_LoggedError = true;
+        errorMessage(QString("ipc connection error, %1").arg(text));
+    }
 
-    QTimer::singleShot(1000, this, SLOT(retryConnect()));
+    QTimer::singleShot(5000, this, SLOT(retryConnect()));
 }
 
 void IpcClient::retryConnect()
 {
-    if (m_Enabled) {
-        connectToHost();
+    if (m_Enabled && !isConnected() && m_Socket->state() == QAbstractSocket::UnconnectedState) {
+        m_Socket->connectToHost(QHostAddress(QHostAddress::LocalHost), IPC_PORT);
     }
 }
 
