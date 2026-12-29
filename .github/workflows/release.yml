@@ -168,6 +168,7 @@ jobs:
     name: Build macOS (${{ matrix.arch }} / Qt6)
     runs-on: ${{ matrix.runner }}
     needs: resolve-version
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -326,6 +327,7 @@ jobs:
     name: Publish Cross-Platform GitHub Release
     runs-on: ubuntu-24.04
     needs: [resolve-version, build-linux, build-macos, build-windows]
+    if: ${{ !cancelled() && needs.resolve-version.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}
     steps:
       - name: Download all platform assets
         uses: actions/download-artifact@v4
