@@ -51,6 +51,7 @@ class QCheckBox;
 class QRadioButton;
 class QTemporaryFile;
 class QMessageBox;
+class QProgressDialog;
 class QAbstractButton;
 
 class LogDialog;
@@ -171,6 +172,13 @@ public Q_SLOTS:
         void windowStateChanged();
         void updateSSLFingerprint();
         void updateSessionStatus();
+        void checkForUpdates(bool userInitiated = true);
+        void onUpdateAvailable(const ReleaseUpdateInfo& info, bool userInitiated);
+        void onAlreadyUpToDate(const QString& currentVersion, bool userInitiated);
+        void onUpdateCheckFailed(const QString& errorMessage, bool userInitiated);
+        void onUpdateDownloadProgress(qint64 bytesReceived, qint64 bytesTotal);
+        void onUpdateDownloadVerified(const QString& filePath, const ReleaseUpdateInfo& info);
+        void onUpdateDownloadFailed(const QString& errorMessage);
 
     private:
         QSettings& m_Settings;
@@ -187,6 +195,8 @@ public Q_SLOTS:
         QMenuBar* m_pMenuBar;
         QMenu* m_pMenuBarrier;
         QMenu* m_pMenuHelp;
+        QAction* m_pActionCheckUpdates = nullptr;
+        QProgressDialog* m_pUpdateProgress = nullptr;
         ZeroconfService* m_pZeroconfService;
         DataDownloader* m_pDataDownloader;
         QMessageBox* m_DownloadMessageBox;

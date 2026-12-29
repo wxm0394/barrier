@@ -68,6 +68,15 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
+Function .onInstSuccess
+  ClearErrors
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/LAUNCH" $R1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\${APP_EXE}"'
+  ${EndIf}
+FunctionEnd
+
 Function un.onInit
   SetRegView 64
 FunctionEnd

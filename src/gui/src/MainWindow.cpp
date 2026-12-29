@@ -60,6 +60,16 @@
 #include <QMessageBox>
 #include <QFileDialog>
 #include <QDesktopServices>
+#include <QProgressDialog>
+#include <QStandardPaths>
+#include <cstdio>
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 #include <QRegularExpression>
 
 #if defined(Q_OS_MAC)
@@ -174,6 +184,19 @@ MainWindow::MainWindow(QSettings& settings, AppConfig& appConfig) :
     loadSettings();
     initConnections();
 
+    connect(&m_VersionChecker, &VersionChecker::updateAvailable,
+            this, &MainWindow::onUpdateAvailable);
+    connect(&m_VersionChecker, &VersionChecker::alreadyUpToDate,
+            this, &MainWindow::onAlreadyUpToDate);
+    connect(&m_VersionChecker, &VersionChecker::checkFailed,
+            this, &MainWindow::onUpdateCheckFailed);
+    connect(&m_VersionChecker, &VersionChecker::downloadProgress,
+            this, &MainWindow::onUpdateDownloadProgress);
+    connect(&m_VersionChecker, &VersionChecker::downloadVerified,
+            this, &MainWindow::onUpdateDownloadVerified);
+    connect(&m_VersionChecker, &VersionChecker::downloadFailed,
+            this, &MainWindow::onUpdateDownloadFailed);
+
     m_pLabelScreenName->setText(getScreenName());
     m_pLabelIpAddresses->setText(getIPAddresses());
 
@@ -281,6 +304,10 @@ void MainWindow::open()
         startBarrier();
         m_SuppressEmptyServerWarning = false;
     }
+
+    QTimer::singleShot(3000, this, [this]() {
+        checkForUpdates(false);
+    });
 }
 
 void MainWindow::setStatus(const QString &status)
@@ -320,6 +347,9 @@ void MainWindow::retranslateMenuBar()
 {
     m_pMenuBarrier->setTitle(tr("&Barrier"));
     m_pMenuHelp->setTitle(tr("&Help"));
+    if (m_pActionCheckUpdates != nullptr) {
+        m_pActionCheckUpdates->setText(tr("Check for &Updates..."));
+    }
 }
 
 void MainWindow::createMenuBar()
@@ -327,6 +357,10 @@ void MainWindow::createMenuBar()
     m_pMenuBar = new QMenuBar(this);
     m_pMenuBarrier = new QMenu("", m_pMenuBar);
     m_pMenuHelp = new QMenu("", m_pMenuBar);
+    m_pActionCheckUpdates = new QAction(this);
+    connect(m_pActionCheckUpdates, &QAction::triggered, this, [this]() {
+        checkForUpdates(true);
+    });
     retranslateMenuBar();
 
     m_pMenuBar->addAction(m_pMenuBarrier->menuAction());
@@ -339,6 +373,8 @@ void MainWindow::createMenuBar()
     m_pMenuBarrier->addAction(m_pActionSave);
     m_pMenuBarrier->addSeparator();
     m_pMenuBarrier->addAction(m_pActionQuit);
+    m_pMenuHelp->addAction(m_pActionCheckUpdates);
+    m_pMenuHelp->addSeparator();
     m_pMenuHelp->addAction(m_pActionAbout);
 
     setMenuBar(m_pMenuBar);
@@ -1602,4 +1638,186 @@ void MainWindow::windowStateChanged()
 void MainWindow::showLogWindow()
 {
     m_pLogWindow->show();
+}
+
+void MainWindow::checkForUpdates(bool userInitiated)
+{
+    m_VersionChecker.setApp(appPath(appConfig().barriersName()));
+    m_VersionChecker.checkLatest(userInitiated);
+}
+
+void MainWindow::onUpdateAvailable(const ReleaseUpdateInfo& info, bool userInitiated)
+{
+    Q_UNUSED(userInitiated);
+    appendLogInfo(QString("update available: %1 (%2)").arg(info.tagName, info.assetName));
+
+    const bool hasDirectAsset = !info.assetUrl.isEmpty() && !info.checksumsUrl.isEmpty();
+    QString prompt;
+    if (hasDirectAsset) {
+        prompt = tr("A new version of Barrier (%1) is available.\n\n"
+                    "Download, verify SHA-256, and install automatically now?")
+                     .arg(info.tagName);
+    } else {
+        prompt = tr("A new version of Barrier (%1) is available.\n\n"
+                    "Open the GitHub Releases page in your browser?")
+                     .arg(info.tagName);
+    }
+
+    if (QMessageBox::question(this, tr("Update Available"), prompt,
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::Yes) != QMessageBox::Yes) {
+        return;
+    }
+
+    if (!hasDirectAsset) {
+        if (!info.releaseUrl.isEmpty()) {
+            QDesktopServices::openUrl(QUrl(info.releaseUrl));
+        }
+        return;
+    }
+
+    QString destPath;
+#if defined(Q_OS_LINUX)
+    const QString appImagePath = qEnvironmentVariable("APPIMAGE");
+    if (!appImagePath.isEmpty()) {
+        QFileInfo fi(appImagePath);
+        if (QFileInfo(fi.absolutePath()).isWritable()) {
+            destPath = appImagePath + QStringLiteral(".new");
+        }
+    }
+#endif
+    if (destPath.isEmpty()) {
+        const QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        destPath = QDir(tempDir).filePath(info.assetName);
+    }
+
+    if (m_pUpdateProgress != nullptr) {
+        m_pUpdateProgress->close();
+        m_pUpdateProgress->deleteLater();
+        m_pUpdateProgress = nullptr;
+    }
+
+    m_pUpdateProgress = new QProgressDialog(
+        tr("Downloading Barrier %1...").arg(info.tagName),
+        tr("Cancel"), 0, 100, this);
+    m_pUpdateProgress->setWindowTitle(tr("Updating Barrier"));
+    m_pUpdateProgress->setWindowModality(Qt::WindowModal);
+    m_pUpdateProgress->setAutoClose(false);
+    m_pUpdateProgress->setAutoReset(false);
+    connect(m_pUpdateProgress, &QProgressDialog::canceled,
+            &m_VersionChecker, &VersionChecker::cancelDownload);
+    m_pUpdateProgress->show();
+
+    m_VersionChecker.downloadAndVerify(info, destPath);
+}
+
+void MainWindow::onAlreadyUpToDate(const QString& currentVersion, bool userInitiated)
+{
+    if (userInitiated) {
+        QMessageBox::information(
+            this,
+            tr("No Updates Available"),
+            tr("You are already running the latest version of Barrier (v%1).").arg(currentVersion));
+    }
+}
+
+void MainWindow::onUpdateCheckFailed(const QString& errorMessage, bool userInitiated)
+{
+    appendLogDebug(QString("update check failed: %1").arg(errorMessage));
+    if (userInitiated) {
+        QMessageBox::warning(
+            this,
+            tr("Update Check Failed"),
+            tr("Could not check for updates:\n%1").arg(errorMessage));
+    }
+}
+
+void MainWindow::onUpdateDownloadProgress(qint64 bytesReceived, qint64 bytesTotal)
+{
+    if (m_pUpdateProgress == nullptr) {
+        return;
+    }
+    if (bytesTotal > 0) {
+        m_pUpdateProgress->setRange(0, 100);
+        m_pUpdateProgress->setValue(static_cast<int>((bytesReceived * 100) / bytesTotal));
+    } else {
+        m_pUpdateProgress->setRange(0, 0);
+    }
+}
+
+void MainWindow::onUpdateDownloadFailed(const QString& errorMessage)
+{
+    if (m_pUpdateProgress != nullptr) {
+        m_pUpdateProgress->close();
+        m_pUpdateProgress->deleteLater();
+        m_pUpdateProgress = nullptr;
+    }
+    appendLogError(QString("update download failed: %1").arg(errorMessage));
+    QMessageBox::warning(
+        this,
+        tr("Update Failed"),
+        tr("Failed to download or verify update:\n%1").arg(errorMessage));
+}
+
+void MainWindow::onUpdateDownloadVerified(const QString& filePath, const ReleaseUpdateInfo& info)
+{
+    if (m_pUpdateProgress != nullptr) {
+        m_pUpdateProgress->close();
+        m_pUpdateProgress->deleteLater();
+        m_pUpdateProgress = nullptr;
+    }
+
+    appendLogInfo(QString("verified update %1 -> %2").arg(info.tagName, filePath));
+
+#if defined(Q_OS_WIN)
+    stopBarrier();
+    const std::wstring wInstaller = QDir::toNativeSeparators(filePath).toStdWString();
+    const std::wstring wParams = L"/S /LAUNCH";
+    HINSTANCE res = ShellExecuteW(
+        nullptr, L"runas", wInstaller.c_str(), wParams.c_str(), nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(res) <= 32) {
+        QMessageBox::warning(
+            this,
+            tr("Update Cancelled"),
+            tr("Could not start the installer (administrator permission is required).\n"
+               "Downloaded file: %1").arg(QDir::toNativeSeparators(filePath)));
+        return;
+    }
+    QCoreApplication::quit();
+#elif defined(Q_OS_LINUX)
+    const QString appImagePath = qEnvironmentVariable("APPIMAGE");
+    if (!appImagePath.isEmpty() && filePath == appImagePath + QStringLiteral(".new")) {
+        QFile::setPermissions(
+            filePath,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+            QFileDevice::ReadGroup | QFileDevice::ExeGroup |
+            QFileDevice::ReadOther | QFileDevice::ExeOther);
+        stopBarrier();
+        if (std::rename(filePath.toLocal8Bit().constData(),
+                        appImagePath.toLocal8Bit().constData()) == 0) {
+            QProcess::startDetached(appImagePath, QStringList());
+            QCoreApplication::quit();
+            return;
+        }
+        QFile::remove(filePath);
+        QMessageBox::warning(
+            this,
+            tr("Update Failed"),
+            tr("Failed to replace AppImage at %1.").arg(appImagePath));
+        return;
+    }
+    QMessageBox::information(
+        this,
+        tr("Update Downloaded"),
+        tr("Verified update %1 has been downloaded to:\n%2\n\n"
+           "Replace your current package and restart Barrier to apply it.")
+            .arg(info.tagName, filePath));
+#elif defined(Q_OS_MAC)
+    QDesktopServices::openUrl(QUrl::fromLocalFile(filePath));
+    QMessageBox::information(
+        this,
+        tr("Update Downloaded"),
+        tr("Verified disk image %1 has been opened. Drag Barrier.app into Applications to finish updating.")
+            .arg(info.tagName));
+#endif
 }

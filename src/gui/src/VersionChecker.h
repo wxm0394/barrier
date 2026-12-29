@@ -18,26 +18,73 @@
 
 #pragma once
 
+#include <QCryptographicHash>
+#include <QFile>
 #include <QObject>
+#include <QPointer>
 #include <QString>
+#include <memory>
 
 class QNetworkAccessManager;
 class QNetworkReply;
+
+struct ReleaseUpdateInfo {
+    QString version;
+    QString tagName;
+    QString releaseUrl;
+    QString assetName;
+    QString assetUrl;
+    QString checksumsUrl;
+};
 
 class VersionChecker : public QObject
 {
     Q_OBJECT
 public:
-    explicit VersionChecker(QObject* parent = 0);
-    void checkLatest();
+    explicit VersionChecker(QObject* parent = nullptr);
+    ~VersionChecker() override;
+
+    void checkLatest(bool userInitiated = false);
+    void downloadAndVerify(const ReleaseUpdateInfo& info, const QString& destFilePath);
+    void cancelDownload();
+
     QString getVersion();
     void setApp(const QString& app) { m_app = app; }
-    int compareVersions(const QString& left, const QString& right);
+
+    static int compareVersions(const QString& left, const QString& right);
+    static QString expectedAssetSuffix();
+    static bool parseReleaseJson(const QByteArray& json,
+                                 const QString& assetSuffix,
+                                 ReleaseUpdateInfo& out);
+    static QString extractSha256ForAsset(const QByteArray& sumsContent,
+                                         const QString& assetName);
+
 public Q_SLOTS:
     void replyFinished(QNetworkReply* reply);
+
 Q_SIGNALS:
     void updateFound(const QString& version);
+    void updateAvailable(const ReleaseUpdateInfo& info, bool userInitiated);
+    void alreadyUpToDate(const QString& currentVersion, bool userInitiated);
+    void checkFailed(const QString& errorMessage, bool userInitiated);
+    void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
+    void downloadVerified(const QString& filePath, const ReleaseUpdateInfo& info);
+    void downloadFailed(const QString& errorMessage);
+
 private:
-    QNetworkAccessManager* m_manager;
+    QNetworkAccessManager* ensureManager();
+    void startAssetDownload(const QString& expectedSha256);
+    void cleanupDownload(bool removePartialFile);
+
+    QNetworkAccessManager* m_manager = nullptr;
     QString m_app;
+    bool m_checkInProgress = false;
+    bool m_userInitiated = false;
+
+    QPointer<QNetworkReply> m_activeDownloadReply;
+    std::unique_ptr<QFile> m_downloadFile;
+    std::unique_ptr<QCryptographicHash> m_downloadHash;
+    ReleaseUpdateInfo m_pendingUpdate;
+    QString m_downloadDestPath;
+    QString m_expectedSha256;
 };
