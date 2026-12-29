@@ -75,13 +75,22 @@ FunctionEnd
 Section "Barrier Core & GUI (Required)" SecCore
   SectionIn RO
 
-  ; Stop any running Barrier processes before overwriting binaries
+  ; Stop any running Barrier service and processes before overwriting binaries
+  nsExec::ExecToLog 'sc.exe stop "${APP_NAME}"'
   nsExec::ExecToLog 'taskkill /F /IM barrier.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM barrierd.exe /T'
   nsExec::ExecToLog 'taskkill /F /IM barriers.exe /T'
   nsExec::ExecToLog 'taskkill /F /IM barrierc.exe /T'
 
   SetOutPath "$INSTDIR"
   File /r "${STAGE_DIR}\*.*"
+
+  ; Register and start the Barrier Windows background service (barrierd.exe)
+  nsExec::ExecToLog 'sc.exe delete "${APP_NAME}"'
+  Sleep 500
+  nsExec::ExecToLog 'sc.exe create "${APP_NAME}" start= auto binPath= "\"$INSTDIR\barrierd.exe\""'
+  nsExec::ExecToLog 'sc.exe description "${APP_NAME}" "Manages the Barrier background processes."'
+  nsExec::ExecToLog 'sc.exe start "${APP_NAME}"'
 
   ; Start Menu shortcuts
   SetShellVarContext all
@@ -119,7 +128,10 @@ Section "Windows Firewall Rule (TCP 24800)" SecFirewall
 SectionEnd
 
 Section "Uninstall"
+  nsExec::ExecToLog 'sc.exe stop "${APP_NAME}"'
+  nsExec::ExecToLog 'sc.exe delete "${APP_NAME}"'
   nsExec::ExecToLog 'taskkill /F /IM barrier.exe /T'
+  nsExec::ExecToLog 'taskkill /F /IM barrierd.exe /T'
   nsExec::ExecToLog 'taskkill /F /IM barriers.exe /T'
   nsExec::ExecToLog 'taskkill /F /IM barrierc.exe /T'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FIREWALL_RULE}"'

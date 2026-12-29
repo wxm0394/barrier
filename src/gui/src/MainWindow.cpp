@@ -237,7 +237,7 @@ MainWindow::MainWindow(QSettings& settings, AppConfig& appConfig) :
 
 MainWindow::~MainWindow()
 {
-    if (appConfig().processMode() == Desktop) {
+    if (m_ActiveDesktopMode || appConfig().processMode() == Desktop) {
         m_ExpectedRunningState = kStopped;
         stopDesktop();
     }
@@ -595,8 +595,15 @@ void MainWindow::proofreadInfo()
 
 void MainWindow::startBarrier()
 {
-    bool desktopMode = appConfig().processMode() == Desktop;
     bool serviceMode = appConfig().processMode() == Service;
+#if defined(Q_OS_WIN)
+    if (serviceMode && !m_IpcClient.isConnected() && !m_IpcClient.waitForConnected(500)) {
+        appendLogInfo("Barrier Windows service is not available; falling back to direct desktop mode");
+        serviceMode = false;
+    }
+#endif
+    bool desktopMode = !serviceMode;
+    m_ActiveDesktopMode = desktopMode;
 
     appendLogDebug("starting process");
     m_ExpectedRunningState = kStarted;
@@ -661,11 +668,15 @@ void MainWindow::startBarrier()
     // launched the process (e.g. when launched with elevation). setting the
     // profile dir on launch ensures it uses the same profile dir is used
     // no matter how its relaunched.
-    args << "--profile-dir" << QString::fromStdString("\"" + barrier::DataDirectories::profile().u8string() + "\"");
+    QString profileDir = QString::fromStdString(barrier::DataDirectories::profile().u8string());
+    if (serviceMode) {
+        profileDir = QString("\"%1\"").arg(profileDir);
+    }
+    args << "--profile-dir" << profileDir;
 #endif
 
-    if ((barrier_type() == BarrierType::Client && !clientArgs(args, app))
-        || (barrier_type() == BarrierType::Server && !serverArgs(args, app)))
+    if ((barrier_type() == BarrierType::Client && !clientArgs(args, app, serviceMode))
+        || (barrier_type() == BarrierType::Server && !serverArgs(args, app, serviceMode)))
     {
         stopBarrier();
         return;
@@ -712,7 +723,7 @@ void MainWindow::startBarrier()
     }
 }
 
-bool MainWindow::clientArgs(QStringList& args, QString& app)
+bool MainWindow::clientArgs(QStringList& args, QString& app, bool serviceMode)
 {
     app = appPath(appConfig().barriercName());
 
@@ -725,14 +736,16 @@ bool MainWindow::clientArgs(QStringList& args, QString& app)
     }
 
 #if defined(Q_OS_WIN)
-    // wrap in quotes so a malicious user can't start \Program.exe as admin.
-    app = QString("\"%1\"").arg(app);
+    if (serviceMode) {
+        // wrap in quotes so a malicious user can't start \Program.exe as admin.
+        app = QString("\"%1\"").arg(app);
+    }
 #endif
 
     if (appConfig().logToFile())
     {
         appConfig().persistLogDir();
-        args << "--log" << appConfig().logFilenameCmd();
+        args << "--log" << (serviceMode ? appConfig().logFilenameCmd() : appConfig().logFilename());
     }
 
     if (appConfig().clientConnectTimeout() >= 1) {
@@ -850,7 +863,7 @@ QString MainWindow::appPath(const QString& name)
     return appConfig().barrierProgramDir() + name;
 }
 
-bool MainWindow::serverArgs(QStringList& args, QString& app)
+bool MainWindow::serverArgs(QStringList& args, QString& app, bool serviceMode)
 {
     app = appPath(appConfig().barriersName());
 
@@ -862,29 +875,33 @@ bool MainWindow::serverArgs(QStringList& args, QString& app)
     }
 
 #if defined(Q_OS_WIN)
-    // wrap in quotes so a malicious user can't start \Program.exe as admin.
-    app = QString("\"%1\"").arg(app);
+    if (serviceMode) {
+        // wrap in quotes so a malicious user can't start \Program.exe as admin.
+        app = QString("\"%1\"").arg(app);
+    }
 #endif
 
     if (appConfig().logToFile())
     {
         appConfig().persistLogDir();
 
-        args << "--log" << appConfig().logFilenameCmd();
+        args << "--log" << (serviceMode ? appConfig().logFilenameCmd() : appConfig().logFilename());
     }
 
     if (!appConfig().getRequireClientCertificate()) {
         args << "--disable-client-cert-checking";
     }
 
-    if (appConfig().processMode() == Desktop) {
+    if (!serviceMode) {
         args << "--enable-stdin-control";
     }
 
     QString configFilename = this->configFilename();
 #if defined(Q_OS_WIN)
-    // wrap in quotes in case username contains spaces.
-    configFilename = QString("\"%1\"").arg(configFilename);
+    if (serviceMode) {
+        // wrap in quotes in case username contains spaces.
+        configFilename = QString("\"%1\"").arg(configFilename);
+    }
 #endif
     args << "-c" << configFilename << "--address" << address();
 
@@ -897,13 +914,14 @@ void MainWindow::stopBarrier()
 
     m_ExpectedRunningState = kStopped;
 
-    if (appConfig().processMode() == Service)
-    {
-        stopService();
-    }
-    else if (appConfig().processMode() == Desktop)
+    if (m_ActiveDesktopMode || barrierProcess() != nullptr)
     {
         stopDesktop();
+        m_ActiveDesktopMode = false;
+    }
+    else if (appConfig().processMode() == Service && m_IpcClient.isConnected())
+    {
+        stopService();
     }
 
     setBarrierState(barrierDisconnected);
@@ -996,7 +1014,7 @@ void MainWindow::setBarrierState(qBarrierState state)
 
     const bool canLockCursor = connected
         && barrier_type() == BarrierType::Server
-        && appConfig().processMode() == Desktop;
+        && m_ActiveDesktopMode;
     m_pActionLockCursor->setEnabled(canLockCursor);
     if (!canLockCursor) {
         QSignalBlocker blocker(m_pActionLockCursor);

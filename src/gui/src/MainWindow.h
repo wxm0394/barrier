@@ -146,8 +146,8 @@ public Q_SLOTS:
         void saveSettings();
         void setIcon(qBarrierState state);
         void setBarrierState(qBarrierState state);
-        bool clientArgs(QStringList& args, QString& app);
-        bool serverArgs(QStringList& args, QString& app);
+        bool clientArgs(QStringList& args, QString& app, bool serviceMode);
+        bool serverArgs(QStringList& args, QString& app, bool serviceMode);
         void setStatus(const QString& status);
         void updateFromLogLine(const QString& line);
         QString getIPAddresses();
@@ -201,6 +201,7 @@ public Q_SLOTS:
         QStringList m_PendingClientNames;
         LogWindow *m_pLogWindow;
 
+        bool m_ActiveDesktopMode = false;
         bool m_fingerprint_expanded = false;
         QString m_localFingerprintSha256;
 

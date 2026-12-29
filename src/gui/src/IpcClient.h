@@ -38,6 +38,8 @@ public:
     void sendCommand(const QString& command, ElevateMode elevate);
     void connectToHost();
     void disconnectFromHost();
+    bool isConnected() const;
+    bool waitForConnected(int msecs = 500);
 
 public Q_SLOTS:
     void retryConnect();
@@ -60,4 +62,5 @@ private:
     IpcReader* m_Reader;
     bool m_ReaderStarted;
     bool m_Enabled;
+    bool m_LoggedError;
 };
